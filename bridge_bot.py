@@ -5468,22 +5468,80 @@ def _ig_fast_resolve(url):
         item = (r.json().get("items") or [None])[0]
         if not item:
             return None
-        versions = [v for v in (item.get("video_versions") or []) if v.get("url")]
-        if not versions:
-            return None
-        best = max(versions, key=lambda v: (v.get("width") or 0) * (v.get("height") or 0))
         cap = ((item.get("caption") or {}).get("text") or "").strip()
         user = (item.get("user") or {}).get("username") or ""
-        _mai = ((item.get("clips_metadata") or {}).get("music_info") or {}).get("music_asset_info") or {}
+        # موزیک چسبیده به پست/ریلز — جاش تو ساختار آیتم فرق می‌کنه، همه رو چک کن
+        _mai = {}
+        for _cand in (
+            ((item.get("clips_metadata") or {}).get("music_info") or {}).get("music_asset_info"),
+            ((item.get("music_metadata") or {}).get("music_info") or {}).get("music_asset_info"),
+            (item.get("music_metadata") or {}).get("music_asset_info"),
+            item.get("original_sound_info"),
+        ):
+            if isinstance(_cand, dict) and (_cand.get("title") or _cand.get("display_artist")):
+                _mai = _cand
+                break
         _mtitle = (_mai.get("title") or "").strip()
         _martist = (_mai.get("display_artist") or "").strip()
-        title = (cap.split("\n")[0][:90] if cap else "") or "ریلز اینستاگرام"
         upload_date = ""
         try:
             import datetime as _dt
             upload_date = _dt.datetime.fromtimestamp(item.get("taken_at") or 0).strftime("%Y%m%d")
         except Exception:
             pass
+
+        def _slide_entry(sl):
+            vv = [v for v in (sl.get("video_versions") or []) if v.get("url")]
+            if vv:
+                b = max(vv, key=lambda v: (v.get("width") or 0) * (v.get("height") or 0))
+                return {"url": b["url"], "ext": "mp4", "is_video": True,
+                        "width": b.get("width"), "height": b.get("height")}
+            cands = [c for c in ((sl.get("image_versions2") or {}).get("candidates") or []) if c.get("url")]
+            if cands:
+                b = max(cands, key=lambda c: (c.get("width") or 0) * (c.get("height") or 0))
+                return {"url": b["url"], "ext": "jpg", "is_video": False,
+                        "width": b.get("width"), "height": b.get("height")}
+            return None
+
+        # پست کاروسلی یا عکس تکی (/p/): ویدیوی تکی نداره — همه‌ی اسلایدها رو
+        # به شکل entries بده تا فلوی کاروسل دانلود و آلبومی ارسالش کنه.
+        # (yt-dlp روی این پست‌ها «No video formats found» میده و قبلاً بات کلاً خطا می‌داد.)
+        slides = item.get("carousel_media") or []
+        if slides or not (item.get("video_versions") or []):
+            entries = []
+            for sl in (slides or [item]):
+                e = _slide_entry(sl)
+                if e:
+                    entries.append(e)
+            if entries:
+                title = (cap.split("\n")[0][:90] if cap else "") or "پست اینستاگرام"
+                inf = {
+                    "id": str(item.get("pk") or ""),
+                    "title": title,
+                    "track": _mtitle or None,
+                    "artist": _martist or None,
+                    "uploader": user,
+                    "channel": user,
+                    "uploader_id": str((item.get("user") or {}).get("pk") or ""),
+                    "description": cap,
+                    "duration": None,
+                    "view_count": item.get("view_count"),
+                    "like_count": item.get("like_count"),
+                    "comment_count": item.get("comment_count"),
+                    "upload_date": upload_date,
+                    "webpage_url": url,
+                    "entries": entries,
+                    "_ig_fast": True,
+                    "_ig_carousel": True,
+                }
+                print(f"[ig] رزولو سریع کاروسل/عکس OK: {m.group(1)} ({len(entries)} اسلاید)", flush=True)
+                return inf
+            return None
+        versions = [v for v in (item.get("video_versions") or []) if v.get("url")]
+        if not versions:
+            return None
+        best = max(versions, key=lambda v: (v.get("width") or 0) * (v.get("height") or 0))
+        title = (cap.split("\n")[0][:90] if cap else "") or "ریلز اینستاگرام"
         inf = {
             "id": str(item.get("pk") or ""),
             "title": title,
@@ -5973,12 +6031,17 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
 
 async def start_single(update, ctx, url):
     chat_id = update.effective_chat.id
+    pre_inf = None
     # ریلز اینستا: اول بدون پیام انتظار امتحان کن — کش یا رزولو سریع + ارسال فوری
     if dl.is_instagram_url(url) and dl.is_reel_url(url):
         if await _send_reel_cached(ctx, chat_id, None, url):
             return
         _finf = await asyncio.to_thread(_ig_fast_resolve, url)
-        if _finf:
+        if _finf and _finf.get("entries"):
+            # پست کاروسلی/عکس (/p/): ارسال فوری ویدیو نداره — inf آماده رو نگه
+            # دار تا پایین فلوی کاروسل دانلود و آلبومیش کنه (دوباره API نزن)
+            pre_inf = _finf
+        elif _finf:
             SESS[chat_id] = {"mode": "single", "url": url, "inf": _finf,
                              "is_audio": False, "selected_q": set()}
             _fid = await _send_reel_instant(ctx, chat_id, None, url, _finf)
@@ -5991,8 +6054,8 @@ async def start_single(update, ctx, url):
     if dl.is_instagram_url(url) and dl.is_reel_url(url):
         if await _send_reel_cached(ctx, chat_id, msg, url):
             return
-    inf = None
-    if dl.is_instagram_url(url) and dl.is_reel_url(url):
+    inf = pre_inf
+    if not inf and dl.is_instagram_url(url) and dl.is_reel_url(url):
         inf = await asyncio.to_thread(_ig_fast_resolve, url)
     if not inf:
         for attempt in range(2):
@@ -6106,7 +6169,25 @@ async def start_single(update, ctx, url):
                     "kind": "reel",
                     "url": url,
                 })
-            await msg.edit_text(f"✅ کاروسل ارسال شد ({len(paths_saved)} فایل)")
+            _done = f"✅ کاروسل ارسال شد ({len(paths_saved)} فایل)"
+            if inf.get("track"):
+                _done += f"\n🎵 آهنگ این پست: {(inf.get('artist') or '').strip()} – {inf.get('track')}"
+            await msg.edit_text(_done)
+            # دکمه‌های آهنگ/فیلم مثل ریلز — SESS رو ست کن تا ig_audio/ig_movie کار کنن
+            # (فقط همین دو دکمه؛ «دانلود ویدیو/کیفیت» برای پست عکس‌دار معنی نداره)
+            if inf.get("track") or any(e.get("is_video") for e in entries):
+                SESS[chat_id] = {"mode": "single", "url": url, "inf": inf,
+                                 "is_audio": False, "selected_q": set()}
+                _kb = [[InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")]]
+                if any(e.get("is_video") for e in entries):
+                    _kb.append([InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")])
+                try:
+                    await ctx.bot.send_message(
+                        chat_id,
+                        "می‌خوای آهنگش رو هم برات پیدا کنم؟ 👇" if inf.get("track") else "گزینه‌های این پست 👇",
+                        reply_markup=InlineKeyboardMarkup(_kb))
+                except Exception:
+                    pass
         else:
             await msg.edit_text("❌ هیچ اسلایدی دانلود نشد.")
         return
