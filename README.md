@@ -121,7 +121,7 @@ flowchart LR
 <br/>
 <img src="assets/forge.svg" width="100%" alt="Weekly contributions chart"/>
 <br/>
-<img src="https://raw.githubusercontent.com/parham101112131415/railway/output/github-contribution-grid-snake-dark.svg" width="92%" alt="The snake eats the contribution graph"/>
+<img src="assets/snake.gif" width="92%" alt="The snake eats the contribution graph"/>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
