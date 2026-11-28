@@ -22,7 +22,7 @@
 
 <img src="assets/status.svg" width="100%" alt="Bot status: online"/>
 
-<img src="assets/bat.svg" width="100%" alt="The bat passes by"/>
+<img src="assets/bat-good.svg" width="100%" alt="The bat passes by"/>
 
 </div>
 
