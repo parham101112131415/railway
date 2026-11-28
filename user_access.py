@@ -55,6 +55,7 @@ _CB_PERM = {
     "music_search": "dl_any",
     "qt": "dl_any",  # refined below for audio/subs
     # audio-only / subtitles / clip / batch
+    "bq": "dl_audio",
     "clip": "dl_clip",
     "sub": "dl_subs", "sublang": "dl_subs", "subx": "dl_subs",
     "batch_mode": "dl_batch", "batch_all": "dl_batch", "batch_skip": "dl_batch",
