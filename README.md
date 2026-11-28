@@ -18,6 +18,10 @@
 <a href="README-FA.md"><img src="https://img.shields.io/badge/%F0%9F%87%AE%F0%9F%87%B7_%D9%86%D8%B3%D8%AE%D9%87_%D9%81%D8%A7%D8%B1%D8%B3%DB%8C-README--FA.md-0b0b0f?style=flat-square"/></a>
 <img src="https://komarev.com/ghpvc/?username=parham101112131415&repo=railway&label=REPO%20VIEWS&color=ee3a3a&style=flat-square"/>
 
+<br/>
+
+<img src="assets/status.svg" width="100%" alt="Bot status: online"/>
+
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
@@ -89,6 +93,10 @@ flowchart LR
     B --> DB[("🗄️ File cache<br/>file_id reuse")]
 ```
 
+<div align="center">
+<img src="assets/terminal.svg" width="100%" alt="Live session terminal"/>
+</div>
+
 <img src="assets/divider.svg" width="100%"/>
 
 ## 📊 The forge behind the crown
@@ -98,6 +106,10 @@ flowchart LR
 <img height="165" src="https://github-readme-stats.vercel.app/api/top-langs/?username=parham101112131415&layout=compact&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
 <br/>
 <img src="https://streak-stats.demolab.com?user=parham101112131415&theme=radical&background=0b0b0f&ring=ee3a3a&fire=ee3a3a&currStreakLabel=ee3a3a&sideLabels=ffffff&currStreakNum=ffffff&sideNums=ffffff&dates=8a8a96&border=ee3a3a"/>
+<br/>
+<img src="https://github-readme-activity-graph.vercel.app/graph?username=parham101112131415&bg_color=0b0b0f&color=ffb3ab&line=ee3a3a&point=ffffff&area=true&area_color=ee3a3a&hide_border=true&title_color=ee3a3a" width="92%"/>
+<br/>
+<img src="https://github-profile-trophy.vercel.app/?username=parham101112131415&theme=radical&no-frame=true&column=6&margin-w=8&title=Commit,Repository,Star,Follower,Issue,PullRequest"/>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
@@ -107,6 +119,8 @@ flowchart LR
 <div align="center">
 <img src="https://skillicons.dev/icons?i=python,docker,telegram,githubactions,linux,git,github&theme=dark"/>
 </div>
+
+<img src="assets/marquee.svg" width="100%" alt="Tech marquee"/>
 
 - **python-telegram-bot** (async) with a **local Bot API server** for 2 GB uploads
 - **yt-dlp** with per-platform tuned extractors & client rotation
@@ -131,7 +145,7 @@ cookie payloads and tunnel config are all supplied as variables at runtime).
 
 <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=17&duration=2200&pause=1200&color=FF6A3D&center=true&vCenter=true&width=600&lines=Thanks+for+stopping+by+%F0%9F%91%8B;Now+go+send+the+bot+a+link.+%F0%9F%91%91" alt="Thanks"/>
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:ee3a3a,55:7a0c0c,100:0b0b0f&height=140&section=footer&text=Built%20with%20obsession%20by%20Parham&fontSize=24&fontColor=ffffff&animation=fadeIn" width="100%"/>
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:ee3a3a,55:7a0c0c,100:0b0b0f&height=160&section=footer&text=Built%20with%20obsession%20by%20Parham&fontSize=24&fontColor=ffffff&fontAlignY=82&animation=fadeIn" width="100%"/>
 
 **👑 King Downloader** — *send the link, keep the file.*
 
