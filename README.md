@@ -26,6 +26,16 @@
 
 </div>
 
+<div align="center">
+
+### 🚀 Want to run your own King Downloader?
+
+**[📖 Complete Deployment Guide — from zero, step by step →](DEPLOY.md)**
+
+*Every variable explained: what it does, whether you need it, and exactly where to get its value.*
+
+</div>
+
 <img src="assets/divider.svg" width="100%"/>
 
 <img src="assets/h-action.svg" width="100%" alt="See it in action"/>
@@ -148,6 +158,8 @@ ghcr.io/parham101112131415/railway:latest
 
 Configuration is 100% environment-driven (`BOT_TOKEN`, API keys, session strings,
 cookie payloads and tunnel config are all supplied as variables at runtime).
+
+**Deploying your own instance?** Follow the **[complete step-by-step guide](DEPLOY.md)** — every variable, where to get it, and how to verify a healthy startup.
 
 <img src="assets/waves.svg" width="100%"/>
 
