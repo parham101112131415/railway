@@ -7,9 +7,16 @@
 #   TELEGRAM_API_HASH=<از https://my.telegram.org بگیر>
 #
 # یا اگه نمی‌خوای وریبل ست کنی، مقادیر ثابتت رو جای XXX بذار:
-TELEGRAM_API_ID="${TELEGRAM_API_ID:-36230037}"
-TELEGRAM_API_HASH="${TELEGRAM_API_HASH:-6f7e76233470d5a173795c7b46f2f4db}"
+TELEGRAM_API_ID="${TELEGRAM_API_ID:-}"
+TELEGRAM_API_HASH="${TELEGRAM_API_HASH:-}"
 export HARVEST_PROXY="${HARVEST_PROXY:-none}"
+# فایل‌های حساس از متغیرهای محیطی ساخته می‌شن (داخل ریپو نیستن):
+APP_DIR="$(cd "$(dirname "$0")" && pwd)"
+[ -n "$IG_COOKIES_TEXT" ] && printf '%s' "$IG_COOKIES_TEXT" > "$APP_DIR/instagram_cookies.txt"
+[ -n "$MOVIE_IG_COOKIES_TEXT" ] && printf '%s' "$MOVIE_IG_COOKIES_TEXT" > "$APP_DIR/movie_bot/instagram_cookies.txt"
+[ -n "$YT_COOKIES_TEXT" ] && printf '%s' "$YT_COOKIES_TEXT" > "$APP_DIR/cookies.txt"
+[ -n "$XRAY_CLIENT_JSON" ] && printf '%s' "$XRAY_CLIENT_JSON" > "$APP_DIR/xray-client.json"
+
 
 if [ "${TELEGRAM_LOCAL_API:-1}" = "1" ]; then
     if [ -z "$TELEGRAM_API_ID" ] || [ -z "$TELEGRAM_API_HASH" ]; then
