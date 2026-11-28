@@ -7197,25 +7197,46 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         try:
             _est = _job_size_bytes(job)
             _dur = float((job.get("inf") or {}).get("duration") or 0)
-            _cap = int(os.environ.get("CHUNKED_DL_BYTES", 250 * 1024 * 1024))
-            if _est > _cap and _dur > 0:
-                _chunked = True
+            if _est > 0 and _dur > 0:
+                import shutil as _sh0
+                _dldir0 = getattr(dl, "DOWNLOAD_DIR", None) or getattr(cfg, "DOWNLOAD_DIR", ".")
+                _free0 = _sh0.disk_usage(_dldir0).free
+                # بودجه‌ی یه تکه: فضای خالیِ واقعیِ والیوم منهای ذخیره‌ی امن،
+                # تقسیم بر ۲ (فرگمنت‌ها و خروجیِ ادغام هم‌زمان رو دیسکن).
+                _budget0 = max(60 * 1024 * 1024, (_free0 - 60 * 1024 * 1024) // 2)
+                if _est > _budget0:
+                    _chunked = True
         except Exception:
             _chunked = False
     if _chunked:
-        import math
-        _n = max(2, math.ceil(_est / _cap))
-        _sec = _dur / _n
+        import math, shutil
+        _bps = _est / _dur
+        _dldir = getattr(dl, "DOWNLOAD_DIR", None) or getattr(cfg, "DOWNLOAD_DIR", ".")
+
+        def _part_budget():
+            # قبل از هر تکه، فضای خالیِ همون لحظه دوباره اندازه گرفته می‌شه.
+            try:
+                _free = shutil.disk_usage(_dldir).free
+            except Exception:
+                _free = 0
+            return max(60 * 1024 * 1024, (_free - 60 * 1024 * 1024) // 2)
+
+        _n = max(2, math.ceil(_est / max(1, _part_budget())))
         _title = ((job.get("inf") or {}).get("title") or "ویدیو")[:70]
         _sent = 0
+        _t = 0.0
         try:
-            for _i in range(_n):
+            while _t < _dur - 0.5:
                 if cancel_event.is_set():
                     await prog_msg.edit_text("🚫 دانلود لغو شد.")
                     CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
                     return "__cancelled__"
-                _s = _i * _sec
-                _e = _dur if _i == _n - 1 else (_i + 1) * _sec
+                _i = _sent
+                _sec_len = _part_budget() / _bps
+                if _sec_len < 30:
+                    _sec_len = 30.0
+                _s = _t
+                _e = min(_dur, _t + _sec_len)
                 try:
                     await prog_msg.edit_text(
                         f"{q_hdr}📦 قسمت {_i + 1} از {_n} — در حال دانلود…",
@@ -7238,9 +7259,10 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     caption=f"📦 قسمت {_i + 1} از {_n} — {_title}")
                 cleanup_path(_pp)
                 _sent += 1
+                _t = _e
             try:
                 await prog_msg.edit_text(
-                    f"✅ همه‌ی {_n} قسمت ارسال شد — {_title}")
+                    f"✅ همه‌ی {_sent} قسمت ارسال شد — {_title}")
             except Exception:
                 pass
             CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
