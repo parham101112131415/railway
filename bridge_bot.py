@@ -5513,21 +5513,24 @@ _IG_WEB = {"session": None}
 
 
 def _ig_web_cookies():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ig_cookies.txt")
+    _dir = os.path.dirname(os.path.abspath(__file__))
     cookies = {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.rstrip("\n")
-                if line.startswith("#HttpOnly_"):
-                    line = line[len("#HttpOnly_"):]
-                elif line.startswith("#") or not line.strip():
-                    continue
-                parts = line.split("\t")
-                if len(parts) >= 7:
-                    cookies[parts[5]] = parts[6]
-    except Exception:
-        pass
+    for _fn in ("ig_cookies.txt", "instagram_cookies.txt"):
+        if cookies.get("sessionid"):
+            break
+        try:
+            with open(os.path.join(_dir, _fn), encoding="utf-8") as f:
+                for line in f:
+                    line = line.rstrip("\n")
+                    if line.startswith("#HttpOnly_"):
+                        line = line[len("#HttpOnly_"):]
+                    elif line.startswith("#") or not line.strip():
+                        continue
+                    parts = line.split("\t")
+                    if len(parts) >= 7:
+                        cookies.setdefault(parts[5], parts[6])
+        except Exception:
+            pass
     return cookies
 
 
