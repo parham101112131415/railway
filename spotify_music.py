@@ -508,6 +508,8 @@ def _deezer_full(title, artist, want_dur=None, album=None):
         if hit.get("rank"):
             out["dz_rank"] = hit["rank"]
         out["deezer_url"] = hit.get("link")
+        if hit.get("duration"):
+            out["duration"] = fmt_duration(int(hit["duration"]))
         try:
             tr = json.loads(http_get(f"https://api.deezer.com/track/{hit['id']}", timeout=20).decode("utf-8", "ignore"))
             if tr.get("bpm"):
@@ -530,6 +532,8 @@ def _deezer_full(title, artist, want_dur=None, album=None):
         except Exception:
             pass
         alb = hit.get("album") or {}
+        if alb.get("title"):
+            out["album"] = alb["title"]
         if alb.get("id"):
             try:
                 ad = json.loads(http_get(f"https://api.deezer.com/album/{alb['id']}", timeout=20).decode("utf-8", "ignore"))
@@ -573,6 +577,8 @@ def _itunes_full(title, artist, want_dur=None, album=None):
                           album=album, fallback_first=_fa)
         if not hit:
             return out
+        if hit.get("collectionName"):
+            out["album"] = hit["collectionName"]
         if hit.get("primaryGenreName"):
             out["genre"] = hit["primaryGenreName"]
         if hit.get("discNumber"):
@@ -598,10 +604,92 @@ def _itunes_full(title, artist, want_dur=None, album=None):
     return out
 
 
+def _mb_get(url, timeout=25):
+    headers = {"User-Agent": "ParhamSongBot/1.0 (music metadata lookup)",
+               "Accept": "application/json"}
+    for att in range(2):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            return json.loads(urllib.request.urlopen(req, timeout=timeout)
+                              .read().decode("utf-8", "ignore"))
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503) and att == 0:
+                _time.sleep(2.5)
+                continue
+            raise
+
+
+def _mb_parse_recording(rec, out):
+    """Fill out{} from a full MusicBrainz recording object (releases +
+    artist-rels + work-rels included). Only fills keys not already set."""
+    if rec.get("first-release-date") and not out.get("first_release"):
+        out["first_release"] = rec["first-release-date"]
+    rels = sorted(rec.get("releases") or [],
+                  key=lambda x: x.get("date") or "9999")
+    for r0 in rels:
+        if r0.get("country") and not out.get("release_country"):
+            out["release_country"] = r0["country"]
+        for li in r0.get("label-info") or []:
+            lab = (li.get("label") or {}).get("name")
+            if lab and not out.get("label"):
+                out["label"] = lab
+            if li.get("catalog-number") and not out.get("catalog_no"):
+                out["catalog_no"] = li["catalog-number"]
+        if out.get("release_country") and out.get("catalog_no") \
+                and out.get("label"):
+            break
+    producers, engineers, performers, others = [], [], [], []
+    for ac in (rec.get("artist-credit") or [])[1:]:
+        nm = ((ac.get("artist") or {}).get("name")) or ""
+        if nm:
+            performers.append(nm)
+    work_id = None
+    for r in rec.get("relations") or []:
+        if r.get("work"):
+            work_id = r["work"].get("id")
+            continue
+        nm = ((r.get("artist") or {}).get("name")) or ""
+        tp = (r.get("type") or "").lower()
+        if not nm:
+            continue
+        attrs = ", ".join(r.get("attributes") or [])
+        if tp == "producer":
+            producers.append(nm)
+        elif tp in ("engineer", "mix", "recording", "mastering"):
+            engineers.append(nm)
+        elif tp in ("instrument", "vocal", "performer"):
+            performers.append(f"{nm} ({attrs})" if attrs else nm)
+        elif tp in ("arranger", "composer", "lyricist", "writer"):
+            others.append(f"{nm} ({tp})")
+    if work_id:
+        _time.sleep(1.1)
+        try:
+            wk = _mb_get(f"https://musicbrainz.org/ws/2/work/{work_id}"
+                         "?fmt=json&inc=artist-rels")
+            writers = []
+            for r in wk.get("relations") or []:
+                nm = ((r.get("artist") or {}).get("name")) or ""
+                tp = (r.get("type") or "").lower()
+                if nm and tp in ("writer", "composer", "lyricist"):
+                    writers.append(nm)
+            if writers and not out.get("writers"):
+                out["writers"] = list(dict.fromkeys(writers))
+        except Exception:
+            pass
+    if producers and not out.get("producers"):
+        out["producers"] = list(dict.fromkeys(producers))
+    if engineers and not out.get("engineers"):
+        out["engineers"] = list(dict.fromkeys(engineers))
+    if performers and not out.get("performers"):
+        out["performers"] = list(dict.fromkeys(performers))[:10]
+    if others and not out.get("other_credits"):
+        out["other_credits"] = list(dict.fromkeys(others))
+
+
 def _mb_full(isrc):
     out = {}
     try:
-        d = json.loads(http_get(f"https://musicbrainz.org/ws/2/isrc/{isrc}?fmt=json", timeout=25).decode("utf-8", "ignore"))
+        d = _mb_get(f"https://musicbrainz.org/ws/2/isrc/{isrc}?fmt=json")
         recs = d.get("recordings") or []
         if not recs:
             return out
@@ -612,63 +700,83 @@ def _mb_full(isrc):
         if not rid:
             return out
         _time.sleep(1.1)
-        rec = json.loads(http_get(
-            f"https://musicbrainz.org/ws/2/recording/{rid}?fmt=json&inc=artists+releases+artist-rels+work-rels",
-            timeout=25).decode("utf-8", "ignore"))
-        rels = rec.get("releases") or []
-        if rels:
-            r0 = rels[0]
-            if r0.get("country"):
-                out["release_country"] = r0["country"]
-            for li in r0.get("label-info") or []:
-                lab = (li.get("label") or {}).get("name")
-                if lab:
-                    out["label"] = lab
-                    if li.get("catalog-number"):
-                        out["catalog_no"] = li["catalog-number"]
-                    break
-        producers, engineers, performers, others = [], [], [], []
-        work_id = None
-        for r in rec.get("relations") or []:
-            if r.get("work"):
-                work_id = r["work"].get("id")
-                continue
-            nm = ((r.get("artist") or {}).get("name")) or ""
-            tp = (r.get("type") or "").lower()
-            if not nm:
-                continue
-            attrs = ", ".join(r.get("attributes") or [])
-            if tp == "producer":
-                producers.append(nm)
-            elif tp in ("engineer", "mix", "recording", "mastering"):
-                engineers.append(nm)
-            elif tp in ("instrument", "vocal", "performer"):
-                performers.append(f"{nm} ({attrs})" if attrs else nm)
-            elif tp in ("arranger", "composer", "lyricist", "writer"):
-                others.append(f"{nm} ({tp})")
-        if work_id:
-            _time.sleep(1.1)
-            wk = json.loads(http_get(
-                f"https://musicbrainz.org/ws/2/work/{work_id}?fmt=json&inc=artist-rels",
-                timeout=25).decode("utf-8", "ignore"))
-            writers = []
-            for r in wk.get("relations") or []:
-                nm = ((r.get("artist") or {}).get("name")) or ""
-                tp = (r.get("type") or "").lower()
-                if nm and tp in ("writer", "composer", "lyricist"):
-                    writers.append(nm)
-            if writers:
-                out["writers"] = list(dict.fromkeys(writers))
-        if producers:
-            out["producers"] = list(dict.fromkeys(producers))
-        if engineers:
-            out["engineers"] = list(dict.fromkeys(engineers))
-        if performers:
-            out["performers"] = list(dict.fromkeys(performers))[:10]
-        if others:
-            out["other_credits"] = list(dict.fromkeys(others))
+        rec = _mb_get(
+            f"https://musicbrainz.org/ws/2/recording/{rid}"
+            "?fmt=json&inc=artists+releases+artist-rels+work-rels")
+        _mb_parse_recording(rec, out)
     except Exception as e:
         log.warning("musicbrainz full failed: %s", e)
+    return out
+
+
+def _mb_search_full(title, artist, want_dur=None):
+    """MusicBrainz recording SEARCH — the ISRC route has no record for
+    many songs (old/reissue material 404s), but a title+artist search
+    finds the recording, its earliest release (date + country), label /
+    catalog and the work's writers. Confident matches only: MB score
+    >= 85 and normalized title/artist agreement."""
+    out = {}
+    try:
+        def fold(s):
+            # _norm_txt خط سیریلیک رو حذف می‌کنه — این نرمال‌ساز جدا
+            # برای مقایسهٔ اسم‌های روسی/سیریلیکه.
+            s = (s or "").lower().replace("ё", "е")
+            s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)
+            s = re.sub(r"[^\w ]+", " ", s, flags=re.UNICODE)
+            return " ".join(s.split())
+        nt, na = fold(title), fold(artist)
+        if not nt:
+            return out
+        queries = []
+        for tt, aa in ((title, artist), (_translit(title), _translit(artist))):
+            if tt and (tt, aa) not in queries:
+                queries.append((tt, aa))
+        for tt, aa in queries:
+            q = (f'recording:"{tt.replace(chr(34), "")}" '
+                 f'AND artist:"{aa.replace(chr(34), "")}"')
+            d = _mb_get("https://musicbrainz.org/ws/2/recording/?query="
+                        + _uparse.quote(q) + "&fmt=json&limit=10")
+            cands = []
+            for r in d.get("recordings") or []:
+                if (r.get("score") or 0) < 85:
+                    continue
+                rt = fold(r.get("title") or "")
+                ra = fold(((r.get("artist-credit") or [{}])[0]
+                           .get("artist") or {}).get("name") or "")
+                if not rt or (rt != nt and rt not in nt and nt not in rt):
+                    continue
+                if na and ra and ra != na and ra not in na and na not in ra:
+                    continue
+                cands.append(r)
+            if not cands:
+                continue
+
+            def _rank(r):
+                dd = 999.0
+                if want_dur and r.get("length"):
+                    dd = abs(r["length"] / 1000 - want_dur)
+                return (dd, r.get("first-release-date") or "9999")
+            cands.sort(key=_rank)
+            firsts = [r["first-release-date"] for r in cands
+                      if r.get("first-release-date")]
+            for r in cands[:3]:
+                _time.sleep(1.1)
+                rec = _mb_get(
+                    f"https://musicbrainz.org/ws/2/recording/{r['id']}"
+                    "?fmt=json&inc=artists+releases+artist-rels+work-rels")
+                _mb_parse_recording(rec, out)
+                if out.get("writers") and out.get("release_country") \
+                        and out.get("catalog_no"):
+                    break
+            if firsts:
+                earliest = min(firsts)
+                if not out.get("first_release") \
+                        or earliest < out["first_release"]:
+                    out["first_release"] = earliest
+            if out:
+                break
+    except Exception as e:
+        log.warning("musicbrainz search failed: %s", e)
     return out
 
 
@@ -683,6 +791,32 @@ def _merge_full(info, src):
         if k in _FULL_SHARED and info.get(k):
             continue
         info[k] = v
+
+
+_CYR = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+
+
+def _translit(s):
+    """Cyrillic → Latin transliteration. Deezer/iTunes search matches
+    Cyrillic queries poorly (often zero hits), while the same names in
+    Latin script match fine — used as a fallback query form."""
+    if not s:
+        return s
+    out = []
+    for ch in s:
+        low = ch.lower()
+        if low in _CYR:
+            rep = _CYR[low]
+            out.append(rep.capitalize() if ch.isupper() else rep)
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def fetch_full_info(title, artist, base=None, want_dur=None):
@@ -702,8 +836,22 @@ def fetch_full_info(title, artist, base=None, want_dur=None):
             want_dur = None
     _merge_full(info, _deezer_full(t, a, want_dur, album=info.get("album")))
     _merge_full(info, _itunes_full(t, a, want_dur, album=info.get("album")))
+    if not info.get("isrc") and not info.get("album"):
+        # جستجو با خط سیریلیک (مثلاً روسی) تو دیزر/آیتونز معمولاً هیچی
+        # برنمی‌گردونه — با ترانس‌لیترهٔ لاتین دوباره بگرد.
+        _tt, _aa = _translit(t), _translit(a)
+        if (_tt, _aa) != (t, a):
+            _merge_full(info, _deezer_full(_tt, _aa, want_dur, album=info.get("album")))
+            _merge_full(info, _itunes_full(_tt, _aa, want_dur, album=info.get("album")))
     if info.get("isrc"):
         _merge_full(info, _mb_full(info["isrc"]))
+    if not (info.get("writers") and info.get("first_release")
+            and info.get("release_country")):
+        # ISRC تو موزیک‌برینز برای خیلی آهنگا رکورد نداره — با جستجوی
+        # اسم+خواننده دنبال ضبطش بگرد (اولین انتشار/کشور/ترانه‌سرا…)
+        for _k, _v in _mb_search_full(t, a, want_dur).items():
+            if _v not in (None, "", [], {}) and not info.get(_k):
+                info[_k] = _v
     if info.get("genres") and not info.get("genre"):
         info["genre"] = " / ".join(info["genres"])
     if info.get("release_date") and not info.get("year"):
@@ -825,47 +973,258 @@ def make_variant(in_mp3, out_mp3, tempo):
 
 
 # ---------------------------------------------------------------- lyrics ----
-def get_lyrics(title, artist):
+_LYRICS_UA = {"User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                             "AppleWebKit/537.36 (KHTML, like Gecko) "
+                             "Chrome/126.0.0.0 Safari/537.36")}
+
+
+def _lyr_http_text(url, timeout=20):
+    """GET متنی مقاوم — httpx اول (urllib از پشت این پروکسی IncompleteRead می‌ده
+    و کل فچ متن رو خراب کرده بود)."""
+    try:
+        import httpx
+        r = httpx.get(url, headers=_LYRICS_UA, timeout=timeout,
+                      follow_redirects=True)
+        if r.status_code == 200:
+            return r.text
+        return None
+    except Exception:
+        pass
+    try:
+        return http_get(url, timeout=timeout).decode("utf-8", "ignore")
+    except Exception:
+        return None
+
+
+def _lyr_http_json(url, timeout=20):
+    raw = _lyr_http_text(url, timeout=timeout)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def _clean_track_name(s):
+    """حذف (Official Video) و [Remix] و feat. و ... برای جستجوی تمیزتر."""
+    s = (s or "").strip()
+    s = re.sub(r"\s+(feat\.?|ft\.?|featuring)\s+.*$", "", s, flags=re.I)
+    s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", s)
+    s = re.sub(r"\s*[-–—]\s*(remaster(ed)?|remix|live|radio edit|single version|official.*)$",
+               "", s, flags=re.I)
+    return re.sub(r"\s+", " ", s).strip(" -–—|")
+
+
+def _norm_txt(s):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[^a-z0-9\u0600-\u06FF ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _txt_sim(a, b):
+    import difflib
+    a, b = _norm_txt(a), _norm_txt(b)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    ta, tb = set(a.split()), set(b.split())
+    jac = len(ta & tb) / max(1, len(ta | tb))
+    return max(jac, difflib.SequenceMatcher(None, a, b).ratio())
+
+
+def _strip_lrc(text):
+    lines = []
+    for line in (text or "").splitlines():
+        line = re.sub(r"\[\d+:\d+[.\d]*\]", "", line).strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _lrclib_get(title, artist):
     q = urllib.parse.urlencode({"track_name": title, "artist_name": artist})
-    try:
-        d = json.loads(http_get(f"https://lrclib.net/api/get?{q}", timeout=20))
-        txt = d.get("plainLyrics") or ""
-        if txt.strip():
-            return txt.strip()
-    except Exception as e:
-        log.warning("lrclib get failed: %s", e)
-    try:
-        d = json.loads(http_get(f"https://lrclib.net/api/search?{q}", timeout=20))
-        if isinstance(d, list) and d:
-            best = d[0]
-            for it in d:
-                if (it.get("trackName", "").lower() == title.lower()
-                        and it.get("artistName", "").lower() == artist.lower()):
-                    best = it
-                    break
-            txt = best.get("plainLyrics") or ""
-            if txt.strip():
-                return txt.strip()
-    except Exception as e:
-        log.warning("lrclib search failed: %s", e)
+    d = _lyr_http_json(f"https://lrclib.net/api/get?{q}")
+    return d if isinstance(d, dict) else None
+
+
+def _lrclib_search(query):
+    q = urllib.parse.urlencode({"q": query})
+    d = _lyr_http_json(f"https://lrclib.net/api/search?{q}")
+    return d if isinstance(d, list) else []
+
+
+def _pick_lrclib(items, title, artist, want_synced=False):
+    """بهترین نتیجه‌ی LRCLIB با امتیازدهی عنوان+خواننده — نه حدس کورکورانه‌ی اولی."""
+    best, best_score = None, 0.0
+    for it in items or []:
+        if it.get("instrumental"):
+            continue
+        txt = (it.get("syncedLyrics") if want_synced else it.get("plainLyrics")) or ""
+        if not want_synced and not txt.strip():
+            txt = it.get("syncedLyrics") or ""
+        if not txt.strip():
+            continue
+        ts = _txt_sim(title, it.get("trackName") or it.get("name") or "")
+        if ts < 0.5:
+            continue
+        asim = _txt_sim(artist, it.get("artistName") or "") if artist else 0.7
+        score = 0.62 * ts + 0.38 * asim
+        if score > best_score:
+            best, best_score = it, score
+    if best is not None and best_score >= 0.58:
+        return best
     return None
+
+
+def _lrclib_lyrics(title, artist, want_synced=False):
+    titles = []
+    for t in (_clean_track_name(title), title):
+        if t and t not in titles:
+            titles.append(t)
+    artists = []
+    for a in (artist, _clean_track_name(artist)):
+        if a is not None and a not in artists:
+            artists.append(a)
+    if not artists:
+        artists = [""]
+    # ۱) get دقیق با ترکیب‌های تمیز و خام
+    for t in titles:
+        for a in artists:
+            d = _lrclib_get(t, a)
+            if not d:
+                continue
+            # راستی‌آزمایی رکورد برگشتی: LRCLIB برای اسم‌های کثیف گاهی آهنگ
+            # هم‌نامِ اشتباه برمی‌گردونه؛ اسم ترک/خواننده باید شبیه درخواست باشه.
+            if _txt_sim(t, d.get("trackName") or d.get("name") or "") < 0.5:
+                continue
+            if a and _txt_sim(a, d.get("artistName") or "") < 0.3:
+                continue
+            if want_synced:
+                if (d.get("syncedLyrics") or "").strip():
+                    return d["syncedLyrics"].strip()
+                continue
+            if (d.get("plainLyrics") or "").strip():
+                return d["plainLyrics"].strip()
+            if (d.get("syncedLyrics") or "").strip():
+                return _strip_lrc(d["syncedLyrics"])
+    # ۲) جستجو + امتیازدهی روی همه‌ی نتایج
+    queries = []
+    for t in titles:
+        for a in artists:
+            for q in (f"{a} {t}".strip(), f"{t} {a}".strip()):
+                if q and q not in queries:
+                    queries.append(q)
+    if titles and titles[0] not in queries:
+        queries.append(titles[0])
+    for q in queries[:4]:
+        best = _pick_lrclib(_lrclib_search(q), _clean_track_name(title) or title,
+                            artist, want_synced)
+        if best:
+            if want_synced:
+                if (best.get("syncedLyrics") or "").strip():
+                    return best["syncedLyrics"].strip()
+                continue
+            if (best.get("plainLyrics") or "").strip():
+                return best["plainLyrics"].strip()
+            if (best.get("syncedLyrics") or "").strip():
+                return _strip_lrc(best["syncedLyrics"])
+    return None
+
+
+def _ovh_lyrics(title, artist):
+    seen = set()
+    for t in (title, _clean_track_name(title)):
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        url = (f"https://api.lyrics.ovh/v1/"
+               f"{urllib.parse.quote(artist or 'unknown')}/{urllib.parse.quote(t)}")
+        d = _lyr_http_json(url, timeout=15)
+        if d and (d.get("lyrics") or "").strip():
+            return d["lyrics"].strip()
+    return None
+
+
+def _genius_extract_lyrics(page_html):
+    import html as _html
+    blocks = re.findall(r'data-lyrics-container="true"[^>]*>(.*?)</div>', page_html, re.S)
+    if not blocks:
+        return None
+    out = []
+    for b in blocks:
+        b = re.sub(r"<br\s*/?>", "\n", b)
+        b = re.sub(r"<[^>]+>", "", b)
+        out.append(_html.unescape(b).strip())
+    text = "\n".join(x for x in out if x).strip()
+    lines = text.splitlines()
+    while lines and ("Contributor" in lines[0]
+                     or lines[0].strip().endswith("Lyrics")
+                     or not lines[0].strip()):
+        lines.pop(0)
+    return "\n".join(lines).strip() or None
+
+
+def _genius_lyrics(title, artist):
+    try:
+        from curl_cffi import requests as creq
+    except Exception:
+        return None
+    try:
+        s = creq.Session(impersonate="chrome")
+        q = f"{artist} {title}".strip()
+        resp = s.get("https://genius.com/api/search/multi?per_page=5&q="
+                     + urllib.parse.quote(q), timeout=10)
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        url = None
+        for sec in ((data.get("response") or {}).get("sections") or []):
+            if sec.get("type") != "song":
+                continue
+            for hit in sec.get("hits") or []:
+                res = hit.get("result") or {}
+                if _txt_sim(title, res.get("title") or "") >= 0.5:
+                    url = res.get("url")
+                    break
+            if url:
+                break
+        if not url:
+            return None
+        rp = s.get(url, timeout=15)
+        if rp.status_code != 200:
+            return None
+        return _genius_extract_lyrics(rp.text)
+    except Exception as e:
+        log.warning("genius lyrics failed: %s", e)
+        return None
+
+
+def get_lyrics(title, artist):
+    """متن آهنگ — چندمنبعی با مچینگ امتیازی: LRCLIB ← lyrics.ovh ← Genius."""
+    title = (title or "").strip()
+    artist = (artist or "").strip()
+    if not title:
+        return None
+    txt = _lrclib_lyrics(title, artist)
+    if txt:
+        return txt
+    txt = _ovh_lyrics(title, artist)
+    if txt:
+        return txt
+    return _genius_lyrics(title, artist)
 
 
 def get_synced_lyrics(title, artist):
     """Return LRC-format synced lyrics string or None (LRClib)."""
-    q = urllib.parse.urlencode({"track_name": title, "artist_name": artist})
-    for endpoint in (f"https://lrclib.net/api/get?{q}", f"https://lrclib.net/api/search?{q}"):
-        try:
-            d = json.loads(http_get(endpoint, timeout=20))
-            items = d if isinstance(d, list) else [d]
-            for it in items:
-                lrc = (it.get("syncedLyrics") or "").strip()
-                if lrc:
-                    return lrc
-        except Exception as e:
-            log.warning("lrclib synced failed: %s", e)
-    return None
-
+    title = (title or "").strip()
+    artist = (artist or "").strip()
+    if not title:
+        return None
+    return _lrclib_lyrics(title, artist, want_synced=True)
 
 def translate_text(text, src="en", dst="fa", chunk_size=450):
     """Translate long text via MyMemory (free, chunked). Returns str or None."""

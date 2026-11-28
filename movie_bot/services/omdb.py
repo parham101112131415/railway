@@ -14,16 +14,32 @@ from utils.logger import logger
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
 
 
+def _verify():
+    """مسیر CA برای requests: باندل egress این VM، وگرنه بدون وریفای."""
+    import os
+
+    for cand in (os.environ.get("SSL_CERT_FILE"), "/run/hatch/egress-tls/ca-bundle.pem"):
+        if cand and os.path.exists(cand):
+            return cand
+    return False
+
+
 async def _get(session: aiohttp.ClientSession, params: dict) -> dict | None:
-    """درخواست aiohttp امن به OMDB."""
+    """درخواست امن به OMDB (requests در ترد جدا — دلیلش در tmdb._get)."""
+    import asyncio
+
+    import requests
+
     try:
-        async with session.get(OMDB_BASE_URL, params=params, timeout=_TIMEOUT) as resp:
-            if resp.status != 200:
-                return None
-            data = await resp.json()
-            if data.get("Response") == "True":
-                return data
+        resp = await asyncio.to_thread(
+            lambda: requests.get(OMDB_BASE_URL, params=params, timeout=15, verify=_verify())
+        )
+        if resp.status_code != 200:
             return None
+        data = resp.json()
+        if data.get("Response") == "True":
+            return data
+        return None
     except Exception as exc:  # noqa: BLE001
         logger.error("خطای شبکه OMDB: %s", exc)
         return None

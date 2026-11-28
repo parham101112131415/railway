@@ -5,7 +5,7 @@
 
 import os
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "8848609316:AAGpvNgDCaq5Zfy8bSJ4hxn_LUxw8iiGBY0")
 # فقط این آیدی‌ها مجازند (می‌تونی با کاما جدا و در Variables عوض کنی، مثل: 111,222)
 _owner_env = os.environ.get("OWNER_ID", "")
 if _owner_env.strip():
@@ -32,7 +32,7 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 PROXY_URL = os.environ.get("PROXY_URL", "")
 
 # کلیدهای سرویس‌های جانبی (اختیاری) — هرکدوم رو نداری خالی بذار، فیچر مربوطه خاموش می‌مونه
-AUDD_API_TOKEN = os.environ.get("AUDD_API_TOKEN", "f9b21e8fb14b9dbda1e213cccd8dc2e3")
+AUDD_API_TOKEN = os.environ.get("AUDD_API_TOKEN", "704eff4503786ab3144b59a8f35d72c0")
 ACR_HOST = os.environ.get("ACR_HOST", "identify-eu-west-1.acrcloud.com")
 ACR_ACCESS_KEY = os.environ.get("ACR_ACCESS_KEY", "06109520263592466557ed7f8afac7fe")
 ACR_ACCESS_SECRET = os.environ.get("ACR_ACCESS_SECRET", "HNrVku2BdWJ0J96kdiJ71jyMxjr0mMCOOq5mX6ql")

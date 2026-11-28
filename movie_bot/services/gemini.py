@@ -26,6 +26,9 @@ import config as _cfg
 GROQ_API_KEY = getattr(_cfg, "GROQ_API_KEY", None)
 GROQ_MODEL = getattr(_cfg, "GROQ_MODEL", "qwen/qwen3.6-27b")
 GROQ_TIMEOUT = getattr(_cfg, "GROQ_TIMEOUT", 60)
+OPENROUTER_API_KEY = _cfg.OPENROUTER_API_KEY
+OPENROUTER_MODEL = getattr(_cfg, "OPENROUTER_MODEL", "nvidia/nemotron-3.5-super-vl:free")
+OPENROUTER_TIMEOUT = getattr(_cfg, "OPENROUTER_TIMEOUT", 120)
 
 from utils.logger import logger
 
@@ -56,6 +59,8 @@ _DETECTION_PROMPT = """
 - اگر چند نام محتمل بود، همه را in alternative قرار دهید.
 - عنوان و original_title حتماً به زبان لاتین (انگلیسی/اصلی) باشد.
 - اگر هیچ‌چیز مشخص نبود، title را خالی و confidence=0 بگذارید.
+- به همهٔ عناصر متمایز فریم‌ها دقت کن: بازیگرهای دیگر، موجودات و حیوان‌ها، لباس و فضای خاص، نشانه‌های ژانر و داستان (فانتزی، کریسمس، ابرقهرمانی و…). فقط بر اساس مشهورترین بازیگر حدس نزن؛ فیلم‌های مختلفِ یک بازیگر را با هم اشتباه نگیر.
+- اگر بین چند فیلمِ یک بازیگر مردد بودی، فیلمی را انتخاب کن که بیشترین نشانه‌های فریم‌ها را پوشش می‌دهد و بقیه را در alternative بگذار.
 """
 
 
@@ -292,6 +297,119 @@ def _rest_generate(prompt: str, images: list[tuple[str, bytes]], model: str | No
         raise RuntimeError(f"Gemini پاسخ غیرمنتظره: {str(tree)[:200]}")
 
 
+def _rest_generate_openrouter(prompt: str, images: list[tuple[str, bytes]]) -> str:
+    """فراخوانی OpenRouter (Nemotron VL — ویژن) — مسیر اصلی تشخیص فیلم.
+
+    جایگزین Gemini به دستور پرهام (2026-11-26): مدل رایگان
+    nvidia/nemotron-3.5-super-vl:free — سریع (~۷ ثانیه برای پوستر).
+    """
+    import base64
+
+    import requests
+
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OPENROUTER_API_KEY تنظیم نشده — به config اضافه کن.")
+
+    images = images[:8]
+
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    for mime_type, data in images:
+        b64 = base64.b64encode(data).decode("ascii")
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
+            }
+        )
+
+    payload = {
+        "model": OPENROUTER_MODEL,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.2,
+        "max_tokens": 1200,
+        # مدل Nemotron یه مدل reasoning ـه: بدون سقف، روی چند فریم متفاوت
+        # اون‌قدر فکر می‌کنه که به جواب نهایی نمی‌رسه و content خالی برمی‌گرده
+        # (تست 2026-11-26: reasoning بالای ۱۵هزار کاراکتر، finish=length).
+        # سقف ۳۰۰ توکن برای reasoning مجبورش می‌کنه سریع بره سراغ جواب.
+        "reasoning": {"max_tokens": 600},
+    }
+    resp = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=OPENROUTER_TIMEOUT,
+    )
+    if resp.status_code == 429:
+        raise QuotaExceededError("سهمیه رایگان OpenRouter هم تمام شده است.")
+    if resp.status_code >= 400:
+        raise RuntimeError(f"OpenRouter {resp.status_code}: {resp.text[:500]}")
+    tree = resp.json()
+    try:
+        text = tree["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError(f"OpenRouter پاسخ غیرمنتظره: {str(tree)[:200]}")
+    if not text:
+        raise RuntimeError("OpenRouter پاسخ خالی داد.")
+    return text
+
+
+_VERIFY_PROMPT = """
+تصویر اول، پوستر رسمی فیلم «{title}» ({year}) است. بقیهٔ تصاویر فریم‌هایی از یک ویدیوی کوتاه‌اند.
+آیا این فریم‌ها واقعاً صحنه‌هایی از همین فیلمِ پوستر هستند؟
+به چهره‌ها، بازیگرها، موجودات، لباس‌ها و فضای صحنه‌ها دقت کن.
+فقط یک شیء JSON برگردان:
+{{"same": true یا false, "confidence": 0 تا 1}}
+اگر فریم‌ها آشکارا فیلم دیگری‌اند same=false بده؛ اگر نشانه‌ها هم‌خوان‌اند same=true.
+"""
+
+
+def _verify_candidate_sync(
+    frames: list[tuple[str, bytes]], poster: tuple[str, bytes], title: str, year: str
+) -> bool | None:
+    """راستی‌آزمایی یک کاندید: فریم‌ها مال همین فیلمِ پوسترند یا نه.
+
+    True = تأیید، False = رد قطعی، None = نامشخص (قبول حساب می‌شود).
+    """
+    images = [poster] + frames[:4]
+    prompt = _VERIFY_PROMPT.format(title=title, year=year or "?")
+    try:
+        text = _rest_generate_openrouter(prompt, images)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("راستی‌آزمایی ناموفق بود (%s) — کاندید قبول می‌شود.", exc)
+        return None
+    result = _extract_json(text)
+    if not result or "same" not in result:
+        logger.warning("پاسخ راستی‌آزمایی نامفهوم: %r", text[:150])
+        return None
+    try:
+        conf = float(result.get("confidence") or 0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    if result.get("same") and conf >= 0.5:
+        return True
+    if not result.get("same") and conf >= 0.6:
+        return False
+    return None
+
+
+async def verify_candidate(
+    frame_paths: list[Path], poster_bytes: bytes, title: str, year: str
+) -> bool | None:
+    """نسخهٔ async راستی‌آزمایی (فریم‌ها از دیسک خوانده می‌شوند)."""
+    frames: list[tuple[str, bytes]] = []
+    for fp in frame_paths[:4]:
+        if fp.exists():
+            frames.append(("image/jpeg", _frame_to_jpeg(fp)))
+    if not frames or not poster_bytes:
+        return None
+    return await asyncio.to_thread(
+        _verify_candidate_sync, frames, ("image/jpeg", poster_bytes), title, year
+    )
+
+
 def _rest_generate_groq(prompt: str, images: list[tuple[str, bytes]]) -> str:
     """فراخوانی Groq (Llama 4 Scout — ویژن) به‌عنوان بک‌آپ Gemini.
 
@@ -446,7 +564,7 @@ def translate_to_farsi(tagline: str, plot: str) -> tuple[str, str]:
 async def identify_from_frames(
     frame_paths: list[Path], precision: str = "low"
 ) -> dict | None:
-    """ارسال فریم‌ها به Gemini و بازگرداندن نتیجه تشخیص.
+    """ارسال فریم‌ها به OpenRouter (Nemotron VL) و بازگرداندن نتیجه تشخیص.
 
     precision:
       - "low"  → پرامپت معمولی (اولین تلاش)
@@ -471,51 +589,27 @@ async def identify_from_frames(
         return None
 
     last_error: str | None = None
-    gemini_quota_hit = False
-    for attempt in range(1, GEMINI_RETRIES + 1):
+    for attempt in range(1, 3):
         try:
             await asyncio.sleep(min(2 * (attempt - 1), 6))
+            # تلاش دوم با فریم‌های کمتر (سبک‌تر برای مدل reasoning)
+            attempt_images = images if attempt == 1 else images[:3]
             text = await asyncio.to_thread(
-                _rest_generate, prompt, images
+                _rest_generate_openrouter, prompt, attempt_images
             )
             result = _extract_json(text)
             if result and result.get("title"):
                 return result
             last_error = "پاسخ بدون عنوان تشخیص داده شد."
-            logger.warning("مـچ result بدون title: %r", text[:200])
+            logger.warning("نتیجهٔ OpenRouter بدون title: %r", text[:200])
         except asyncio.CancelledError:
             raise
         except QuotaExceededError:
-            # سهمیهٔ Gemini پر شده — بدون هدر رفتن روی ری‌ترای، مستقیم برو سراغ Groq.
-            gemini_quota_hit = True
-            logger.warning("سهمیه Gemini پر شد؛ سوییچ به Groq (بک‌آپ).")
-            break
+            raise
         except Exception as exc:  # noqa: BLE001
             last_error = str(exc)
-            logger.warning("تلاش %d/%d Gemini ناموفق: %s", attempt, GEMINI_RETRIES, last_error)
+            logger.warning("تلاش %d/2 OpenRouter ناموفق: %s", attempt, last_error)
             await asyncio.sleep(3 * attempt)
 
-    # ─── بک‌آپ: اگر Gemini شکست خورد (به‌خصوص سهمیهٔ پر) با Groq امتحان کن ───
-    if GROQ_API_KEY:
-        try:
-            text = await asyncio.to_thread(_rest_generate_groq, prompt, images)
-            result = _extract_json(text)
-            if result and result.get("title"):
-                return result
-            last_error = "پاسخ Groq بدون عنوان بود."
-            logger.warning("نتیجهٔ Groq بدون title: %r", text[:200])
-        except asyncio.CancelledError:
-            raise
-        except QuotaExceededError as exc:
-            last_error = str(exc)
-            logger.warning("سهمیه Groq هم پر شد: %s", last_error)
-        except Exception as exc:  # noqa: BLE001
-            last_error = str(exc)
-            logger.warning("Groq (بک‌آپ) هم ناموفق: %s", last_error)
-    elif gemini_quota_hit:
-        last_error = "سهمیه رایگان Gemini تمام شده است."
-
-    if last_error and "سهمیه" in last_error:
-        raise QuotaExceededError(last_error)
-    logger.error("تشخیص (Gemini+Groq) ناموفق: %s", last_error)
+    logger.error("تشخیص (OpenRouter) ناموفق: %s", last_error)
     return None

@@ -115,19 +115,41 @@ def country_names(codes: list | None) -> str:
     return ", ".join(seen)
 
 
+def _verify():
+    """مسیر CA برای requests: باندل egress این VM، وگرنه بدون وریفای."""
+    import os
+
+    for cand in (os.environ.get("SSL_CERT_FILE"), "/run/hatch/egress-tls/ca-bundle.pem"):
+        if cand and os.path.exists(cand):
+            return cand
+    return False
+
+
 async def _get(
     session: aiohttp.ClientSession, url: str, params: dict | None = None
 ) -> dict | None:
-    """اجرای یک درخواست GET و بازگرداندن پاسخ JSON امن."""
+    """اجرای یک درخواست GET و بازگرداندن پاسخ JSON امن.
+
+    NOTE (2026-11-26): به‌جای aiohttp از requests در ترد جدا استفاده می‌شود؛
+    داخل پروسهٔ اصلی بات، درخواست‌های aiohttp به TMDB/OMDB مرموزانه
+    تایم‌اوت می‌شدند (۱۵ ثانیه، خطای خالی) درحالی‌که requests پایدار است.
+    پارامتر session برای سازگاری با کال‌سایت‌ها نگه داشته شده و استفاده نمی‌شود.
+    """
+    import asyncio
+
+    import requests
+
+    params = dict(params or {})
+    params.setdefault("api_key", TMDB_API_KEY)
+    params.setdefault("language", "en-US")
     try:
-        params = dict(params or {})
-        params.setdefault("api_key", TMDB_API_KEY)
-        params.setdefault("language", "en-US")
-        async with session.get(url, params=params, timeout=_TIMEOUT) as resp:
-            if resp.status == 200:
-                return await resp.json()
-            logger.warning("TMDB پاسخ %s داد: %s", resp.status, url)
-            return None
+        resp = await asyncio.to_thread(
+            lambda: requests.get(url, params=params, timeout=15, verify=_verify())
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        logger.warning("TMDB پاسخ %s داد: %s", resp.status_code, url)
+        return None
     except Exception as exc:  # noqa: BLE001
         logger.error("خطای شبکه TMDB: %s", exc)
         return None

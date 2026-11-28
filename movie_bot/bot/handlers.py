@@ -224,7 +224,7 @@ async def _process_reel(
             return
 
         # ۵) ساخت اطلاعات نهایی
-        info = await build_movie_info(result, reel_url=link)
+        info = await build_movie_info(result, reel_url=link, frames=frames)
         if not info:
             await _safe_chat_send(update, chat_id, "🤷‌‍♂️ اطلاعاتی برای این عنوان پیدا نشد.")
             return

@@ -37,7 +37,7 @@ def _human_runtime(minutes: str | int | None) -> str:
     return f"{m} دقیقه"
 
 
-async def build_movie_info(detection: dict, reel_url: str | None = None) -> dict | None:
+async def build_movie_info(detection: dict, reel_url: str | None = None, frames: list | None = None) -> dict | None:
     """ساخت اطلاعات نهایی از روی خروجی JSON تشخیص Gemini.
 
     از `detection` علاوه بر title/original_title، لیست `alternative` هم
@@ -65,10 +65,13 @@ async def build_movie_info(detection: dict, reel_url: str | None = None) -> dict
 
     logger.info("کاندیدهای عنوان برای جستجو: %s", candidates)
 
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         for i, cand in enumerate(candidates):
             info = await _build(session, cand, media_type, year, confidence, reel_url)
             if info:
+                if frames and not await _verify_info(frames, info):
+                    logger.warning("کاندید «%s» در راستی‌آزمایی رد شد.", cand)
+                    continue
                 if i > 0:
                     logger.info("با حدس جایگزین #%d پیدا شد: %s", i, cand)
                 return info
@@ -76,11 +79,30 @@ async def build_movie_info(detection: dict, reel_url: str | None = None) -> dict
         return None
 
 
+async def _verify_info(frames: list, info: dict) -> bool:
+    """راستی‌آزمایی کارت ساخته‌شده با فریم‌های ریل؛ فقط ردِ قطعی False است."""
+    from pathlib import Path as _Path
+
+    poster_local = info.get("poster_path")
+    if not poster_local:
+        return True
+    try:
+        poster_bytes = _Path(poster_local).read_bytes()
+    except Exception:  # noqa: BLE001
+        return True
+    from services.gemini import verify_candidate
+
+    verdict = await verify_candidate(
+        frames, poster_bytes, info.get("title") or "", str(info.get("year") or "")
+    )
+    return verdict is not False
+
+
 async def build_movie_info_by_id(
     tmdb_id: int, tmdb_type: str, reel_url: str | None = None
 ) -> dict | None:
     """ساخت کارت کامل از روی شناسه TMDb (برای دکمه‌های بازگشت/مشابه)."""
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         d = await tmdb.details(session, tmdb_id, tmdb_type)
         if not d:
             return None

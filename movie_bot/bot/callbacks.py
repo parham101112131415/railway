@@ -116,7 +116,7 @@ def _parts(data: str) -> list[str]:
 
 async def _credits(kind: str, tmdb_id: int) -> dict:
     """اعتبارات (بازیگران/کارگردان) با Session مشترک."""
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         return await tmdb.credits(session, tmdb_id, kind) or {}
 
 
@@ -265,7 +265,7 @@ async def _similar(query, data: str) -> None:
     except ValueError:
         return await query.edit_message_text("❌ اطلاعات ناقص.")
     bot = query.get_bot()
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         items = await tmdb.similar(session, tmdb_id, kind, limit=5)
     if not items:
         return await query.edit_message_text(
@@ -336,7 +336,7 @@ async def _person_info(query, data: str, header: str) -> None:
 
 async def _show_person(query, person_id: int, header: str, back: str | None = None) -> None:
     """پروفایل کامل یک شخص: عکس، تولد، محل، پاپولاریتی، آثار، بیوگرافی."""
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         p = await tmdb.person(session, person_id)
         if not p:
             return await query.edit_message_text("❌ اطلاعاتی پیدا نشد.")
@@ -397,7 +397,7 @@ async def _director(query, data: str) -> None:
         return await query.edit_message_text("❌ اطلاعات ناقص.")
     # سریال‌ها کارگردان واحد ندارن؛ ابتدا سازنده (Created By) را بررسی می‌کنیم
     if kind == "tv":
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
             d = await tmdb.details(session, tmdb_id, "tv") or {}
         creators = d.get("created_by") or []
         if creators:
@@ -426,7 +426,7 @@ async def _poster_hd(query, data: str) -> None:
         tmdb_id = int(tid)
     except ValueError:
         return await query.answer("❌ اطلاعات ناقص", show_alert=True)
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         d = await tmdb.details(session, tmdb_id, kind)
     pp = (d or {}).get("poster_path") or ""
     if not pp:
@@ -451,7 +451,7 @@ async def _trailer(query, data: str) -> None:
     url = get_trailer_url(key)
     if not url:
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
                 vids = await tmdb.videos(session, tmdb_id, kind)
             url = tmdb.pick_trailer(vids)
             if url:
@@ -488,7 +488,7 @@ async def _seasons(query, data: str) -> None:
         tmdb_id = int(_parts(data)[1])
     except (IndexError, ValueError):
         return await query.answer("❌ شناسه نامعتبر", show_alert=True)
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         d = await tmdb.details(session, tmdb_id, "tv")
     seasons = [
         s for s in (d or {}).get("seasons") or []
@@ -515,7 +515,7 @@ async def _season(query, data: str) -> None:
         tmdb_id, season_num = int(tid), int(snum)
     except ValueError:
         return await query.answer("❌ اطلاعات ناقص", show_alert=True)
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         se = await tmdb.season(session, tmdb_id, season_num)
     episodes = (se or {}).get("episodes") or []
     if not episodes:
@@ -539,7 +539,7 @@ async def _episode(query, data: str) -> None:
         tmdb_id, season_num, ep_num = int(ts), int(ss), int(es)
     except ValueError:
         return await query.answer("❌ اطلاعات ناقص", show_alert=True)
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(trust_env=True, connector=aiohttp.TCPConnector(ssl=False)) as session:
         se = await tmdb.season(session, tmdb_id, season_num)
     ep = None
     for e in (se or {}).get("episodes") or []:

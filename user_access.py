@@ -95,7 +95,16 @@ _STORE = None
 def _data_dir():
     global _DATA_DIR
     if _DATA_DIR is None:
-        _DATA_DIR = os.environ.get("DATA_DIR", "/tmp/bridge_data")
+        d = os.environ.get("DATA_DIR")
+        if not d:
+            # همون پوشه‌ی پایدار خود ربات (downloads/bot_data) — /tmp با ری‌استارت می‌پره
+            try:
+                import bridge_config as _cfg
+                base = getattr(_cfg, "DOWNLOAD_DIR", "") or ""
+                d = os.path.join(base, "bot_data") if base else "/tmp/bridge_data"
+            except Exception:
+                d = "/tmp/bridge_data"
+        _DATA_DIR = d
     return _DATA_DIR
 
 

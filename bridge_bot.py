@@ -129,7 +129,7 @@ except Exception:
 
 from telegram.ext import (
     Application, ApplicationHandlerStop, CommandHandler, MessageHandler,
-    CallbackQueryHandler, InlineQueryHandler, filters, ContextTypes,
+    CallbackQueryHandler, InlineQueryHandler, TypeHandler, filters, ContextTypes,
 )
 
 URL_RE = dl.URL_RE
@@ -285,6 +285,26 @@ def _strip_lyrics(text):
     return text
 
 
+def _lyr_norm(s):
+    import unicodedata as _ud
+    s = _ud.normalize("NFKD", (s or "").lower())
+    s = "".join(c for c in s if not _ud.combining(c))
+    s = re.sub(r"[^a-z0-9\u0600-\u06FF ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _lyr_sim(a, b):
+    import difflib as _df
+    a, b = _lyr_norm(a), _lyr_norm(b)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    _ta, _tb = set(a.split()), set(b.split())
+    _j = len(_ta & _tb) / max(1, len(_ta | _tb))
+    return max(_j, _df.SequenceMatcher(None, a, b).ratio())
+
+
 async def _fetch_lrclib(params):
     """یه جستجوی lrclib با پارامترهای دلخواه (get یا search) — متن برمیگردونه یا None."""
     import aiohttp
@@ -298,12 +318,41 @@ async def _fetch_lrclib(params):
                     if params["mode"] == "get":
                         lyrics = (data or {}).get("plainLyrics") or (data or {}).get("syncedLyrics")
                         if lyrics and str(lyrics).strip():
+                            # راستی‌آزمایی: برای اسم کثیف، LRCLIB گاهی رکورد اشتباه می‌ده
+                            _wt = params.get("want_title") or ""
+                            if _wt and isinstance(data, dict):
+                                _ts = _lyr_sim(_wt, data.get("trackName") or data.get("name") or "")
+                                _wa = params.get("want_artist") or ""
+                                _as = _lyr_sim(_wa, data.get("artistName") or "") if _wa else 0.7
+                                if _ts < 0.5 or (_wa and _as < 0.3):
+                                    return None
                             return _strip_lyrics(lyrics)
                     elif isinstance(data, list) and data:
-                        hit = data[0]
-                        lyrics = hit.get("plainLyrics") or hit.get("syncedLyrics")
-                        if lyrics and str(lyrics).strip():
-                            return _strip_lyrics(lyrics)
+                        # امتیازدهی روی همه‌ی نتایج — قبلاً کورکورانه اولی برداشته
+                        # می‌شد و گاهی متنِ آهنگِ هم‌نامِ یه خواننده‌ی دیگه می‌اومد.
+                        _wt = params.get("want_title") or ""
+                        _wa = params.get("want_artist") or ""
+                        _cands = []
+                        for _it in data:
+                            if _it.get("instrumental"):
+                                continue
+                            _lyr = _it.get("plainLyrics") or _it.get("syncedLyrics")
+                            if _lyr and str(_lyr).strip():
+                                _cands.append(_it)
+                        if _cands:
+                            if _wt:
+                                def _lscore(_it):
+                                    _ts = _lyr_sim(_wt, _it.get("trackName") or _it.get("name") or "")
+                                    _as = _lyr_sim(_wa, _it.get("artistName") or "") if _wa else 0.7
+                                    return (0.62 * _ts + 0.38 * _as, _ts)
+                                _cands.sort(key=lambda _it: _lscore(_it)[0], reverse=True)
+                                _bsc, _bts = _lscore(_cands[0])
+                                if _bts >= 0.5 and _bsc >= 0.58:
+                                    _lyr = _cands[0].get("plainLyrics") or _cands[0].get("syncedLyrics")
+                                    return _strip_lyrics(_lyr)
+                                return None
+                            _lyr = _cands[0].get("plainLyrics") or _cands[0].get("syncedLyrics")
+                            return _strip_lyrics(_lyr)
     except Exception as e:
         print(f"[lyrics] lrclib {params.get('mode')}: {e}", flush=True)
     return None
@@ -662,6 +711,13 @@ async def fetch_lyrics(artist, title, raw_title=None):
     fa_only = " ".join(re.findall(r"[\u0600-\u06FF]+", title)).strip()
     if fa_only and fa_only not in title_variants:
         title_variants.append(fa_only)
+    # نسخه‌ی تمیز عنوان (بدون پرانتز/براکت و feat.) — برای دیتابیس‌هایی مثل
+    # LRCLIB که با عنوانِ خامِ یوتیوب مچ نمی‌شن
+    _cleaned_t = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", title)
+    _cleaned_t = re.sub(r"\s+(feat\.?|ft\.?|featuring)\s+.*$", "", _cleaned_t, flags=re.I)
+    _cleaned_t = re.sub(r"\s+", " ", _cleaned_t).strip(" -–—|")
+    if _cleaned_t and _cleaned_t not in title_variants:
+        title_variants.insert(0, _cleaned_t)
     # حذف نام خواننده از داخل title اگر قاطی شده
     for a_try in filter(None, [artist, globals().get("_ARTIST_ALIASES", {}).get((artist or "").lower())]):
         if a_try and a_try in title:
@@ -709,6 +765,8 @@ async def fetch_lyrics(artist, title, raw_title=None):
             hit = await _fetch_lrclib({
                 "mode": "get",
                 "qs": _up.urlencode({"artist_name": a or "Unknown", "track_name": t}),
+                "want_title": t,
+                "want_artist": a,
             })
             if hit:
                 return hit
@@ -731,6 +789,8 @@ async def fetch_lyrics(artist, title, raw_title=None):
         hit = await _fetch_lrclib({
             "mode": "search",
             "qs": _up.urlencode({"q": q}),
+            "want_title": _cleaned_t or title,
+            "want_artist": artist,
         })
         if hit:
             print(f"[lyrics] lrclib match for query: {q}", flush=True)
@@ -799,6 +859,8 @@ async def fetch_lyrics(artist, title, raw_title=None):
                 hit = await _fetch_lrclib({
                     "mode": "get",
                     "qs": _up.urlencode({"artist_name": artist or "Unknown", "track_name": lat_track}),
+                    "want_title": lat_track,
+                    "want_artist": artist,
                 })
                 if hit:
                     return hit
@@ -988,12 +1050,10 @@ async def tg_call(fn, *args, **kwargs):
     while True:
         try:
             return await fn(*args, **kwargs)
-        except (TimedOut, NetworkError) as e:
-            n += 1
-            wait = min(30, 2 + n)
-            print(f"[tg-retry] #{n} {type(e).__name__}: {e} → {wait}s", flush=True)
-            await asyncio.sleep(wait)
         except BadRequest as e:
+            # BadRequest زیرکلاس NetworkError است — باید قبل از شاخهٔ تکرار
+            # گرفته شود، وگرنه خطای قطعی (مثل «Failed to get http url content»)
+            # تا ابد تکرار می‌شود و فالبک هیچ‌وقت اجرا نمی‌شود.
             # سقف سختِ خود تلگرام (۴۰۹۶) — متن را تکه‌تکه می‌فرستیم تا هیچ‌چیز حذف نشود
             if "too long" in str(e).lower() and args and isinstance(args[0], str):
                 txt = args[0]
@@ -1010,6 +1070,11 @@ async def tg_call(fn, *args, **kwargs):
                     out = await sender(chat_id, chunk, **kw)
                 return out
             raise
+        except (TimedOut, NetworkError) as e:
+            n += 1
+            wait = min(30, 2 + n)
+            print(f"[tg-retry] #{n} {type(e).__name__}: {e} → {wait}s", flush=True)
+            await asyncio.sleep(wait)
         except Exception:
             raise
 
@@ -3251,6 +3316,7 @@ _FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
 
 # راهنمایی ثانیه‌ی شروع تشخیص آهنگ، به‌ازای هر چت: {"url","start","ts"}
 _SONG_START_HINTS = {}
+_LINK_DEDUPE = {}
 
 
 def _parse_song_start_hint(text):
@@ -4861,6 +4927,17 @@ async def handle_link(update, ctx):
     chat_id = update.effective_chat.id
     text = update.message.text.strip()
     print(f"[link] got: {text[:80]}", flush=True)
+    # ضدتکرار: همون لینک از همون چت توی ۶۰ ثانیه دوباره پردازش نشه
+    # (تلگرام گاهی یه آپدیت رو دوبار می‌رسونه یا کاربر دوبار می‌فرسته)
+    if "http" in text:
+        _now = time.time()
+        _dg = _LINK_DEDUPE.setdefault(chat_id, {})
+        for _k in [k for k, v in _dg.items() if _now - v > 90]:
+            _dg.pop(_k, None)
+        if _now - _dg.get(text, 0) < 60:
+            print(f"[link] duplicate skipped: {text[:60]}", flush=True)
+            return
+        _dg[text] = _now
     try:
         _hint = _parse_song_start_hint(text)
         if _hint:
@@ -5971,7 +6048,7 @@ async def _send_genesis_reel_song(ctx, chat_id, key, fid):
         lyrics_text = None
         try:
             lyrics_text = await asyncio.wait_for(
-                fetch_lyrics(artist, title, raw_title=title), timeout=20)
+                fetch_lyrics(artist, title, raw_title=title), timeout=60)
         except Exception:
             lyrics_text = None
         lyrics_id = _cache_lyrics_ref(
@@ -5997,6 +6074,51 @@ async def _send_genesis_reel_song(ctx, chat_id, key, fid):
         print(f"[harvest] ارسال پرونده ناموفق: {e}", flush=True)
 
 
+async def _send_reel_downloaded(ctx, chat_id, fmt, kb, inf):
+    """وقتی تلگرام نمی‌تونه ویدیو رو از لینک مستقیم بکشه (Failed to get http
+    url content)، خودمون دانلودش می‌کنیم و فایل رو آپلود می‌کنیم تا ویدیو
+    حتماً برسه — کارت قدیمی فقط وقتی میاد که این هم نشه."""
+    import requests as _rq
+
+    def _dl():
+        verify = "/run/hatch/egress-tls/ca-bundle.pem"
+        if not os.path.exists(verify):
+            verify = True
+        r = _rq.get(fmt["url"], timeout=120, stream=True, verify=verify,
+                    headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        path = f"/tmp/reel_{chat_id}_{int(time.time())}.mp4"
+        total = 0
+        with open(path, "wb") as f:
+            for chunk in r.iter_content(1 << 16):
+                total += len(chunk)
+                if total > 48 * 1024 * 1024:
+                    f.close()
+                    os.unlink(path)
+                    raise ValueError("reel too big for direct upload")
+                f.write(chunk)
+        return path
+
+    try:
+        path = await asyncio.to_thread(_dl)
+    except Exception as e:
+        print(f"[ig] دانلود ریلز ناموفق: {type(e).__name__}: {e}", flush=True)
+        return None
+    try:
+        with open(path, "rb") as f:
+            return await ctx.bot.send_video(
+                chat_id, f, caption=_reel_caption(inf), reply_markup=kb,
+                supports_streaming=True, read_timeout=600, write_timeout=600)
+    except Exception as e:
+        print(f"[ig] آپلود ریلز ناموفق: {type(e).__name__}: {e}", flush=True)
+        return None
+    finally:
+        try:
+            os.unlink(path)
+        except Exception:
+            pass
+
+
 async def _send_reel_instant(ctx, chat_id, msg, url, inf):
     """ریلز اینستا رو درجا با لینک مستقیم می‌فرسته — خود تلگرام فایل رو از
     CDN اینستا می‌کشه، سرور ما بایتی جابه‌جا نمی‌کنه. موفق → True."""
@@ -6015,8 +6137,11 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
             supports_streaming=True,
         )
     except Exception as e:
-        print(f"[ig] ارسال فوری ناموفق ({type(e).__name__}) → کارت قدیمی", flush=True)
-        return False
+        print(f"[ig] ارسال فوری با لینک ناموفق ({type(e).__name__}) → دانلود و آپلود مستقیم", flush=True)
+        sent = await _send_reel_downloaded(ctx, chat_id, fmt, kb, inf)
+        if sent is None:
+            print("[ig] دانلود/آپلود هم ناموفق → کارت قدیمی", flush=True)
+            return False
     if msg:
         try:
             await msg.delete()
@@ -6910,9 +7035,15 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
     if job.get("is_audio") and (job.get("tag_title") or job.get("tag_artist")):
         try:
             _wd0 = (job.get("inf") or {}).get("duration")
+            _base0 = None
+            _m0 = re.search(
+                r"(?:youtube\.com/(?:watch\?v=|shorts/|embed/)|youtu\.be/)"
+                r"([A-Za-z0-9_-]{11})", job.get("url") or "")
+            if _m0:
+                _base0 = {"sid": f"yt:{_m0.group(1)}"}
             job["_fullinfo_fut"] = asyncio.ensure_future(asyncio.to_thread(
                 _music.fetch_full_info, job.get("tag_title") or "",
-                job.get("tag_artist") or "", None, int(_wd0) if _wd0 else None))
+                job.get("tag_artist") or "", _base0, int(_wd0) if _wd0 else None))
         except Exception:
             pass
         _fid_ent = _song_fid_get(job)
@@ -7234,11 +7365,17 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         _full = None
                 else:
                     _wd = (job.get("inf") or {}).get("duration")
+                    _base1 = None
+                    _m1 = re.search(
+                        r"(?:youtube\.com/(?:watch\?v=|shorts/|embed/)|youtu\.be/)"
+                        r"([A-Za-z0-9_-]{11})", url or "")
+                    if _m1:
+                        _base1 = {"sid": f"yt:{_m1.group(1)}"}
                     _full = await asyncio.to_thread(
                         _music.fetch_full_info,
                         job.get("tag_title") or "",
                         job.get("tag_artist") or "",
-                        None,
+                        _base1,
                         int(_wd) if _wd else None,
                     )
                 if _full:
@@ -8585,38 +8722,34 @@ async def button(update, ctx):
                 return
             # __MV_TAIL__
 
-            await _mv_status(f"🤖 {len(frames)} فریم رفت برای شناسایی با هوش مصنوعی...")
+            # تحویل به مهسا (به‌جای شناسایی داخلی بات که خراب است):
+            # فریم‌ها + لینک در صف مهسا ذخیره می‌شود؛ او خودش نگاه می‌کند،
+            # فیلم را پیدا می‌کند و کارت کامل را در همین چت می‌فرستد.
             try:
-                detection = await mv_identify_from_frames(frames)
-                print(f"[movie] تشخیص: {detection}", flush=True)
-            except MvQuotaExceededError:
-                await _mv_status(
-                    "⚠️ سهمیهٔ رایگان Gemini پر شده — کمی بعد دوباره امتحان کن."
+                _req_id = f"{chat_id}_{int(time.time())}"
+                _req_dir = Path("/home/hatch/workspace/mahsa-movie/inbox") / _req_id
+                _req_dir.mkdir(parents=True, exist_ok=True)
+                for _fp in frames:
+                    shutil.copy(_fp, _req_dir / Path(_fp).name)
+                _meta = {
+                    "request_id": _req_id,
+                    "chat_id": chat_id,
+                    "url": url,
+                    "frames_dir": str(_req_dir),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "source": "song_bot_button",
+                }
+                (_req_dir / "request.json").write_text(
+                    json.dumps(_meta, ensure_ascii=False), encoding="utf-8"
                 )
-                return
+                print(f"[movie->mahsa] queued {_req_id} url={url}", flush=True)
+                await _mv_status(
+                    "🎬 فرستادمش برای مهسا — خودش نگاهش می‌کنه و کارت کامل فیلم رو همین‌جا برات می‌فرسته."
+                )
             except Exception as e:
-                print(f"[movie] شناسایی ناموفق: {type(e).__name__}: {e}", flush=True)
-                await _mv_status("❌ شناسایی فیلم شکست خورد.")
-                return
-            if not detection:
-                await _mv_status("❌ نتونستم فیلم رو تشخیص بدم — یه ریلز واضح‌تر بفرست.")
-                return
-
-            await _mv_status("📚 دارم اطلاعات فیلم رو از TMDb می‌گیرم...")
-            try:
-                info = await mv_build_movie_info(detection, url)
-            except Exception as e:
-                print(f"[movie] ساخت کارت ناموفق: {type(e).__name__}: {e}", flush=True)
-                info = None
-            if not info:
-                await _mv_status("❌ اطلاعات این فیلم تو دیتابیس پیدا نشد.")
-                return
-
-            try:
-                await wait_msg.delete()
-            except Exception:
-                pass
-            await mv_send_movie_card(ctx, chat_id, info)
+                print(f"[movie->mahsa] queue failed: {type(e).__name__}: {e}", flush=True)
+                await _mv_status("❌ نشد بفرستم برای مهسا — دوباره تلاش کن.")
+            return
         finally:
             _MOVIE_BUSY.pop(_key, None)
             for p in frames:
@@ -8680,35 +8813,34 @@ async def button(update, ctx):
                 await _mv_status2("❌ فریمی استخراج نشد.")
                 return
 
-            await _mv_status2(f"🤖 {len(frames)} فریم (دقت بالا) رفت برای شناسایی…")
+            # تحویل به مهسا (به‌جای شناسایی داخلی بات که خراب است):
+            # فریم‌ها + لینک در صف مهسا ذخیره می‌شود؛ او خودش نگاه می‌کند،
+            # فیلم را پیدا می‌کند و کارت کامل را در همین چت می‌فرستد.
             try:
-                detection = await mv_identify_from_frames(frames, precision="high")
-            except MvQuotaExceededError:
-                await _mv_status2("⚠️ سهمیهٔ رایگان Gemini پر شده — کمی بعد دوباره امتحان کن.")
-                return
+                _req_id = f"{chat_id}_{int(time.time())}"
+                _req_dir = Path("/home/hatch/workspace/mahsa-movie/inbox") / _req_id
+                _req_dir.mkdir(parents=True, exist_ok=True)
+                for _fp in frames:
+                    shutil.copy(_fp, _req_dir / Path(_fp).name)
+                _meta = {
+                    "request_id": _req_id,
+                    "chat_id": chat_id,
+                    "url": url,
+                    "frames_dir": str(_req_dir),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "source": "song_bot_button_high",
+                }
+                (_req_dir / "request.json").write_text(
+                    json.dumps(_meta, ensure_ascii=False), encoding="utf-8"
+                )
+                print(f"[movie->mahsa] queued {_req_id} url={url}", flush=True)
+                await _mv_status2(
+                    "🎬 فرستادمش برای مهسا — خودش نگاهش می‌کنه و کارت کامل فیلم رو همین‌جا برات می‌فرسته."
+                )
             except Exception as e:
-                print(f"[movie-retry] شناسایی ناموفق: {type(e).__name__}: {e}", flush=True)
-                await _mv_status2("❌ شناسایی فیلم شکست خورد.")
-                return
-            if not detection:
-                await _mv_status2("❌ باز هم نتونستم فیلم رو تشخیص بدم — یه ریلز واضح‌تر بفرست.")
-                return
-
-            await _mv_status2("📚 اطلاعات فیلم رو از TMDb می‌گیرم…")
-            try:
-                info = await mv_build_movie_info(detection, url)
-            except Exception as e:
-                print(f"[movie-retry] ساخت کارت ناموفق: {type(e).__name__}: {e}", flush=True)
-                info = None
-            if not info:
-                await _mv_status2("❌ اطلاعات این فیلم تو دیتابیس پیدا نشد.")
-                return
-
-            try:
-                await wait_msg.delete()
-            except Exception:
-                pass
-            await mv_send_movie_card(ctx, chat_id, info)
+                print(f"[movie->mahsa] queue failed: {type(e).__name__}: {e}", flush=True)
+                await _mv_status2("❌ نشد بفرستم برای مهسا — دوباره تلاش کن.")
+            return
         finally:
             _MOVIE_BUSY.pop(_key, None)
             for p in frames:
@@ -9473,6 +9605,40 @@ async def ig_profile_handler(update, ctx):
             await update.message.reply_text(dossier[i:i + 4000])
 
 
+async def _whitelist_gate(update, ctx):
+    """گیت سراسری لیست مجاز: فقط مالک و کاربرایی که توی پنل /users ثبت شدن
+    می‌تونن از ربات استفاده کنن؛ غریبه‌ها همه‌جا (دانلود، موزیک، اینلاین،
+    دکمه‌ها) بسته‌ان و فقط «سیکتیر» می‌گیرن.
+    استثنا: لینک اشتراکی که مالک ساخته (s_...) و ورود رمز اون — اون لینک+رمز
+    خودش مجوزه و گیرنده نباید نیاز به ثبت داشته باشه."""
+    user = update.effective_user
+    if user is None:
+        return
+    uid = user.id
+    if ua.is_owner(uid) or ua.is_managed(uid):
+        return
+    msg = update.effective_message
+    chat = update.effective_chat
+    if msg is not None and chat is not None:
+        txt = (msg.text or "").strip()
+        parts = txt.split()
+        if len(parts) > 1 and parts[0].startswith("/start") and parts[1].startswith("s_"):
+            return
+        s0 = SESS.get(chat.id)
+        if s0 and s0.get("mode") == "share_pw" and txt:
+            return
+    try:
+        if update.callback_query is not None:
+            await update.callback_query.answer("سیکتیر")
+        elif update.inline_query is not None:
+            await update.inline_query.answer([], cache_time=5)
+        elif msg is not None:
+            await msg.reply_text("سیکتیر")
+    except Exception:
+        pass
+    raise ApplicationHandlerStop
+
+
 def main():
     # نسخه مستقیم: بدون تونل داخلی xray
     # ترافیک از VPN/فیلترشکن سیستم گوشی رد می‌شه
@@ -9507,6 +9673,8 @@ def main():
             _base = str(getattr(cfg, "LOCAL_API_URL", "http://127.0.0.1:8081")).rstrip("/")
             b = b.base_url(f"{_base}/bot").base_file_url(f"{_base}/file/bot")
         a = b.build()
+        # گیت لیست مجاز — قبل از همه‌ی هندلرها (حتی گروه ‎-۱‎)
+        a.add_handler(TypeHandler(Update, _whitelist_gate), group=-2)
         owner_f = filters.User(user_id=list(cfg.OWNER_ID))
         limited_ids = list(set(getattr(cfg, "LIMITED_USERS", ()) or ()))
         allowed_f = filters.User(user_id=list(set(list(cfg.OWNER_ID) + limited_ids))) if limited_ids else owner_f
@@ -9624,6 +9792,20 @@ def main():
                                 print(f"[startup] یوزرنیم ربات: @{BOT_USERNAME}", flush=True)
                         except Exception as e:
                             print(f"[startup] get_me ناموفق، از BOT_USERNAME کانفیگ استفاده می‌شه: {e}", flush=True)
+                        # منوی دستورات برای مالک‌ها — پنل مدیریت دسترسی: /users
+                        try:
+                            from telegram import BotCommand as _BC, BotCommandScopeChat as _BCS
+                            _cmds = [_BC("start", "🏠 منوی اصلی"),
+                                     _BC("users", "👥 مدیریت دسترسی کاربران"),
+                                     _BC("help", "❓ راهنما")]
+                            for _oid in list(getattr(cfg, "OWNER_ID", ()) or ()):
+                                try:
+                                    await app.bot.set_my_commands(
+                                        _cmds, scope=_BCS(chat_id=int(_oid)))
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
                         # delete_webhook هم با retry
                         while True:
                             try:

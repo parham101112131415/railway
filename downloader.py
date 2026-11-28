@@ -152,19 +152,45 @@ def info(url, playlist=False):
         opts["noplaylist"] = False
         opts["extract_flat"] = True
 
+    # ترتیب تلاش‌ها: اول حالت عادی (با کوکی)، بعد android بدون کوکی —
+    # از آی‌پی‌های دیتاسنتری کلاینت‌های وب/tv یا «صفحه را ریلود کن» و
+    # «بات نیستی؟» می‌گیرن یا با کوکیِ خراب فقط استوری‌بورد برمی‌گردونن،
+    # ولی android بدون کوکی فرمت واقعی (itag 18) می‌ده.
+    tries = [opts]
+    if not (is_instagram_url(url) or is_tiktok_url(url)):
+        _a = ydl_base(use_cookies=False)
+        _a["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+        if playlist:
+            _a["noplaylist"] = False
+            _a["extract_flat"] = True
+        tries.append(_a)
+
+    last_err = None
     for attempt in range(5):
+        o = tries[attempt] if attempt < len(tries) else tries[-1]
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                return ydl.extract_info(url, download=False)
+            with yt_dlp.YoutubeDL(o) as ydl:
+                inf = ydl.extract_info(url, download=False)
+            # کوکی خراب یوتیوب: فقط استوری‌بورد برمی‌گرده، فرمت واقعی نیست
+            _fmts = (inf or {}).get("formats") or []
+            if (inf and "cookiefile" in o and _fmts
+                    and all(str(f.get("format_id", "")).startswith("sb") for f in _fmts)
+                    and attempt < len(tries) - 1):
+                print("[downloader] کوکی فقط استوری‌بورد داد — تلاش بعدی بدون کوکی", flush=True)
+                continue
+            return inf
         except Exception as e:
-            if is_instagram_url(url) and "cookiefile" in opts and "http error 400" in str(e).lower():
-                opts.pop("cookiefile", None)
+            last_err = e
+            if is_instagram_url(url) and "cookiefile" in o and "http error 400" in str(e).lower():
+                o.pop("cookiefile", None)
                 print("[downloader] کوکی کهنه اینستا — بدون کوکی ادامه", flush=True)
                 continue
             if attempt < 4:
                 time.sleep(4 + attempt * 4)
                 continue
             raise
+    if last_err:
+        raise last_err
 
 
 def scan_gallery(path):
@@ -257,12 +283,38 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
     else:
         base = ydl_base(cookiefile=None)
         client_tries = [
+            # android بدون کوکی: تنها کلاینتی که از این آی‌پی بدون لاگین
+            # فرمت واقعی می‌ده (itag 18). کوکی روش نذار — باهاش خراب می‌شه.
+            ["android"],
             ["tv_embedded", "web_embedded"],
             ["tv_music"],
             ["tv"],
             ["web_safari"],
             ["web"],
         ]
+
+    # پروب سریع کوکی یوتیوب: کوکی کهنه/خراب باعث می‌شه یوتیوب فقط
+    # استوری‌بورد (sb0..sb3) برگردونه و هیچ فرمت واقعی‌ای نده — در این
+    # حالت همهٔ ترکیب‌های client×format با «Requested format is not
+    # available» می‌ترکن. اگه پروب فقط استوری‌بورد دید، کوکی رو بنداز دور.
+    if not (is_instagram_url(url) or is_tiktok_url(url)) and "cookiefile" in base:
+        _bad_cookie = False
+        try:
+            _probe_opts = dict(base)
+            _probe_opts.update({"skip_download": True, "quiet": True, "no_warnings": True})
+            with yt_dlp.YoutubeDL(_probe_opts) as _ydl:
+                _inf = _ydl.extract_info(url, download=False)
+            _fmts = (_inf or {}).get("formats") or []
+            if _fmts and all(str(f.get("format_id", "")).startswith("sb") for f in _fmts):
+                _bad_cookie = True
+        except Exception as _pe:
+            # با کوکی، extract خودش با «فرمت نیست» می‌ترکه (فقط استوری‌بورد
+            # برمی‌گرده و سلکشن فرمت خالی می‌مونه) — یعنی کوکی خرابه.
+            if "format is not available" in str(_pe).lower() or "requested format" in str(_pe).lower():
+                _bad_cookie = True
+        if _bad_cookie:
+            print("[downloader] کوکی فقط استوری‌بورد می‌ده — بدون کوکی دانلود می‌کنم", flush=True)
+            base = ydl_base(use_cookies=False)
 
     outtmpl = os.path.join(DOWNLOAD_DIR, "%(title).80s.%(ext)s")
     format_tries = [
@@ -311,6 +363,9 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             )
             if clients:
                 opts["extractor_args"] = {"youtube": {"player_client": clients}}
+            if clients == ["android"]:
+                # android باید بدون کوکی بره؛ با کوکی فقط استوری‌بورد می‌ده
+                opts.pop("cookiefile", None)
             if is_audio:
                 opts["postprocessors"] = [
                     {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}

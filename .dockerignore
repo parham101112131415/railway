@@ -7,3 +7,9 @@ downloads/
 .git
 .gitignore
 README*.md
+
+*.bak-*
+.venv/
+run-local.sh
+install-service.sh
+proxychains.conf
