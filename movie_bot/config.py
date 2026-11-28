@@ -14,7 +14,8 @@ from dotenv import load_dotenv
 BASE_DIR: Path = Path(__file__).resolve().parent
 ENV_FILE: Path = BASE_DIR / ".env"
 
-# اگر فایل .env وجود نداشت، هنگام اولین اجرا با مقادیر پیش‌فرض ساخته می‌شود.
+# اگر فایل .env وجود نداشت، با مقادیر خالی ساخته می‌شود (مقادیر واقعی از
+# Environment Variables روی Railway میان).
 if not ENV_FILE.exists():
     ENV_FILE.write_text(
         "\n".join(
@@ -55,17 +56,16 @@ def _get_bool(name: str, default: bool = False) -> bool:
 
 
 # ─── توکن ربات تلگرام ─────────────────────────────────────────────────────────
-BOT_TOKEN: str = _get("BOT_TOKEN")
+BOT_TOKEN: str = _get("MOVIE_BOT_TOKEN")
 
 # ─── کلیدهای API سرویس‌های خارجی ───────────────────────────────────────────────
-_GEMINI_KEY_PARTS = ("AQ.Ab8RN6KaxyL25", "6QOLxzY5BjZSbTyHmz8", "TgLKP9QEvN8OIZb3eA")
-GEMINI_API_KEY: str = _get("GEMINI_API_KEY", "".join(_GEMINI_KEY_PARTS))
-TMDB_API_KEY: str = _get("TMDB_API_KEY", "2115bc3c440cecbe3830793378dd90b1")
-OMDB_API_KEY: str = _get("OMDB_API_KEY", "12dfb428")
-GROQ_API_KEY: str = _get("GROQ_API_KEY", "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")
+GEMINI_API_KEY: str = _get("GEMINI_API_KEY")
+TMDB_API_KEY: str = _get("TMDB_API_KEY")
+OMDB_API_KEY: str = _get("OMDB_API_KEY")
+GROQ_API_KEY: str = _get("MOVIE_GROQ_API_KEY") or _get("GROQ_API_KEY")
 GROQ_MODEL: str = _get("GROQ_MODEL", "qwen/qwen3.8-27b")
 GROQ_TIMEOUT: int = 60
-OPENROUTER_API_KEY: str = _get("OPENROUTER_API_KEY", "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")
+OPENROUTER_API_KEY: str = _get("OPENROUTER_API_KEY")
 OPENROUTER_MODEL: str = _get("OPENROUTER_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 OPENROUTER_TIMEOUT: int = 120
 
