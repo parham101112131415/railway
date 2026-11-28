@@ -2091,36 +2091,48 @@ def _quality_menu_items(inf):
         reverse=True,
     )
     for res in order:
-        for f in formats:
-            if f.get("vcodec") != "none" and f.get("height") == res:
-                if res in seen:
-                    continue
-                seen.add(res)
-                fs = f.get("filesize") or f.get("filesize_approx")
-                est = False
-                if not fs:
-                    # یوتیوب برای خیلی از فرمت‌ها حجم نمی‌ده — از بیت‌ریت تخمین بزن
-                    dur = inf.get("duration") or 0
-                    tbr = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or None
-                    if not tbr or not dur:
-                        for g in formats:
-                            if g.get("vcodec") != "none" and g.get("height") == res:
-                                gfs = g.get("filesize") or g.get("filesize_approx")
-                                if gfs:
-                                    fs, est = gfs, True
-                                    break
-                                if not tbr:
-                                    tbr = g.get("tbr") or None
-                    if not fs and tbr and dur:
-                        fs = tbr * 125 * dur
-                        if f.get("acodec") == "none":
-                            fs += 128 * 125 * dur  # صدای جدا که موقع دانلود مرج می‌شه
-                        est = True
-                size_str = dl.human_size(fs) if fs and hasattr(dl, "human_size") else ""
-                if size_str and est:
-                    size_str = "~" + size_str
-                menu.append((res, f.get("ext"), f.get("format_id"), size_str))
-                break
+        if res in seen:
+            continue
+        cands = [f for f in formats
+                 if f.get("vcodec") != "none" and f.get("height") == res]
+        if not cands:
+            continue
+        seen.add(res)
+        # برای هر رزولوشن، پُربیت‌ریت‌ترین انکود انتخاب می‌شه (نه اولینِ لیست) —
+        # یوتیوب برای یه کیفیت چند انکود با حجم/کیفیت متفاوت می‌ده و بات‌های
+        # دانلودر بزرگ دقیقاً همین چاق‌ترین رو برمی‌دارن. (مقایسه با
+        # @instadowbot به درخواست پرهام، ۲۰۲۶-۱۱-۲۸)
+        def _score(f):
+            t = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or 0
+            if not t:
+                fsz = f.get("filesize") or f.get("filesize_approx") or 0
+                d = inf.get("duration") or 0
+                t = (fsz * 8 / d / 1000) if fsz and d else 0
+            return (t, f.get("fps") or 0)
+        f = max(cands, key=_score)
+        fs = f.get("filesize") or f.get("filesize_approx")
+        est = False
+        if not fs:
+            # یوتیوب برای خیلی از فرمت‌ها حجم نمی‌ده — از بیت‌ریت تخمین بزن
+            dur = inf.get("duration") or 0
+            tbr = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or None
+            if not tbr or not dur:
+                for g in cands:
+                    gfs = g.get("filesize") or g.get("filesize_approx")
+                    if gfs:
+                        fs, est = gfs, True
+                        break
+                    if not tbr:
+                        tbr = g.get("tbr") or None
+            if not fs and tbr and dur:
+                fs = tbr * 125 * dur
+                if f.get("acodec") == "none":
+                    fs += 128 * 125 * dur  # صدای جدا که موقع دانلود مرج می‌شه
+                est = True
+        size_str = dl.human_size(fs) if fs and hasattr(dl, "human_size") else ""
+        if size_str and est:
+            size_str = "~" + size_str
+        menu.append((res, f.get("ext"), f.get("format_id"), size_str))
     return menu
 
 
