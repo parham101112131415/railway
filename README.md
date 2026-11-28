@@ -114,14 +114,10 @@ flowchart LR
 <img src="assets/h-forge.svg" width="100%" alt="The forge behind the crown"/>
 
 <div align="center">
-<img height="165" src="https://github-readme-stats.vercel.app/api?username=parham101112131415&show_icons=true&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&icon_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
+<img src="assets/repo-stats.svg" width="100%"/>
 <img height="165" src="assets/repo-lang.svg"/>
 <br/>
-<img src="https://streak-stats.demolab.com?user=parham101112131415&theme=radical&background=0b0b0f&ring=ee3a3a&fire=ee3a3a&currStreakLabel=ee3a3a&sideLabels=ffffff&currStreakNum=ffffff&sideNums=ffffff&dates=8a8a96&border=ee3a3a"/>
-<br/>
-<img src="assets/forge.svg" width="100%" alt="Weekly contributions chart"/>
-<br/>
-<img src="assets/snake.gif" width="92%" alt="The snake eats the contribution graph"/>
+<img src="assets/forge.svg" width="100%" alt="Commits per week — this repo"/>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
