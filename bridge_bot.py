@@ -7521,7 +7521,21 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 print(f"[compress] {e}", flush=True)
 
         # تگ‌گذاری خودکار ID3 (اسم/خواننده/کاور) برای فایل‌های صوتی آهنگ
-        if path and job.get("is_audio") and (job.get("tag_title") or job.get("tag_artist")):
+        if path and job.get("is_audio"):
+            # اگه اسم/خواننده روی جاب نیست، از عنوان ویدیو یا اسم فایل درش بیار
+            # تا اطلاعات کامل (پرونده) برای هر آهنگی بیاد، نه فقط بعضی مسیرها.
+            if not job.get("tag_title"):
+                _raw = str((job.get("inf") or {}).get("title")
+                           or os.path.splitext(os.path.basename(path))[0])
+                _dt2, _da2 = _raw, ""
+                for _sep in (" – ", " — ", " - ", " | "):
+                    if _sep in _raw:
+                        _da2, _dt2 = (x.strip() for x in _raw.split(_sep, 1))
+                        break
+                if _dt2:
+                    job["tag_title"] = _dt2
+                if _da2 and not job.get("tag_artist"):
+                    job["tag_artist"] = _da2
             try:
                 await tag_mp3_file(
                     path,
