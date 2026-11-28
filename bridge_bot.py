@@ -4393,6 +4393,21 @@ async def deliver_share(update, ctx, share_id, password=None):
                     shares[share_id]["file_id"] = new_file_id
                     save_shares(shares)
 
+        if sent_msg is not None and is_audio_file:
+            try:
+                _full = await _fetch_full_info_retry(_t, _a, None)
+                if _full:
+                    _fm = []
+                    try:
+                        if path and os.path.exists(path):
+                            _fm.append(f"{os.path.getsize(path) / 1048576:.1f}MB")
+                    except Exception:
+                        pass
+                    for _p in _music.chunk(_music.build_dossier(_full, _fm), 4000):
+                        await ctx.bot.send_message(chat_id, _p)
+            except Exception as e:
+                print(f"[share] ارسال پرونده ناموفق: {e}", flush=True)
+
         consume_share(share_id)
         left = int(rec.get("max_uses", 1)) - int(rec.get("used", 0)) - 1
         await update.message.reply_text(
@@ -7360,6 +7375,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             dl.download, url, job.get("fmt"), is_audio=job.get("is_audio", False),
             sub_lang=job.get("sub_lang"), progress_hook=ydl_hook,
             section=job.get("section"),
+            audio_quality=job.get("audio_quality"),
         )
     except Exception as e:
         if str(e) == "__cancel__":
@@ -8489,11 +8505,36 @@ async def button(update, ctx):
 
     if not s:
         # فقط برای دکمه‌هایی که به سشن نیاز دارن
-        if data.startswith(("qt:", "q:", "qgo", "ig_", "batch_", "ch:", "sub", "pl:", "prio", "dup:")):
+        if data.startswith(("qt:", "q:", "qgo", "bq:", "ig_", "batch_", "ch:", "sub", "pl:", "prio", "dup:")):
             await ctx.bot.send_message(
                 chat_id,
                 "⏱ این منو منقضی شده.\nلینک‌ها رو دوباره بفرست تا دکمه‌ها کار کنن.",
             )
+        return
+
+    # ─── انتخاب کیفیت صدا (128/192/320) برای دانلود آهنگ ───
+    if data.startswith("bq:"):
+        _, _qual, _bk = data.split(":", 2)
+        pend = (s or {}).get("pending_bq") or {}
+        if pend.get("key") != _bk or not pend.get("jobs"):
+            await q.answer("منقضی شده — لینک رو دوباره بفرست", show_alert=True)
+            return
+        s.pop("pending_bq", None)
+        _jobs = pend["jobs"]
+        for _j in _jobs:
+            if _j.get("is_audio"):
+                _j["audio_quality"] = _qual
+        try:
+            await q.message.delete()
+        except Exception:
+            pass
+        if pend.get("mode") == "batch":
+            s.setdefault("jobs", []).extend(_jobs)
+            s["idx"] = s.get("idx", 0) + 1
+            await process_next_in_batch(update, ctx)
+        else:
+            for _j in _jobs:
+                await finalize_job(update, ctx, _j)
         return
 
     if data == "audio_toggle":
@@ -8589,6 +8630,19 @@ async def button(update, ctx):
                 job["send_to_telegram"] = True
                 job["ig_kind"] = "reel"
             jobs.append(job)
+        # انتخاب کیفیت صدا برای آهنگ‌ها — مثل اسپاتیفای: اگه کیفیت ذخیره‌شده
+        # نداره، اول بپرس (128/192/320)، بعد جاب‌ها رو اجرا کن.
+        if any(j.get("is_audio") for j in jobs) and not _music.get_user_quality(_quid):
+            import uuid as _uuid
+            _bk = _uuid.uuid4().hex[:8]
+            s["pending_bq"] = {"key": _bk, "jobs": jobs, "mode": s.get("mode")}
+            try:
+                await q.edit_message_text(
+                    "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
+                    reply_markup=_music.quality_keyboard("bq", _bk))
+            except Exception:
+                pass
+            return
         try:
             await q.message.delete()
         except Exception:
@@ -8643,6 +8697,16 @@ async def button(update, ctx):
             await q.message.delete()
         except Exception:
             pass
+        # انتخاب کیفیت صدا برای آهنگ (اینستا/بچ) — مثل اسپاتیفای
+        if job.get("is_audio") and (s.get("mode") == "batch" or is_ig) \
+                and not _music.get_user_quality(_quid):
+            import uuid as _uuid
+            _bk = _uuid.uuid4().hex[:8]
+            s["pending_bq"] = {"key": _bk, "jobs": [job], "mode": s.get("mode")}
+            await ctx.bot.send_message(
+                chat_id, "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
+                reply_markup=_music.quality_keyboard("bq", _bk))
+            return
         # batch یا اینستا → بدون فصل/کلیپ/زیرنویس، مستقیم صف/دانلود
         if s.get("mode") == "batch" or is_ig:
             await finalize_job(update, ctx, job)
@@ -9534,6 +9598,16 @@ async def button(update, ctx):
 
 async def finalize_job(update, ctx, job, del_msg=None):
     chat_id = update.effective_chat.id
+    # کیفیت صدای آهنگ برای همه‌ی مسیرها: انتخاب ذخیره‌شده‌ی کاربر توی ماژول
+    # موزیک، وگرنه پیش‌فرض همون ماژول — مثل مسیر اسپاتیفای.
+    if job.get("is_audio") and not job.get("audio_quality"):
+        try:
+            _uid = update.effective_user.id if update.effective_user else None
+            job["audio_quality"] = (
+                _music.get_user_quality(_uid) if _uid else None
+            ) or _music.DEFAULT_QUALITY
+        except Exception:
+            job["audio_quality"] = _music.DEFAULT_QUALITY
     # حذف خودکار پيام «زيرنويس بذارم؟»
     if del_msg:
         try:
