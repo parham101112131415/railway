@@ -273,7 +273,7 @@ def _pick_format(fmt_code, is_audio, audio_idx=None):
     return "bestvideo+bestaudio/best"
 
 
-def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None):
+def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True):
     if is_instagram_url(url):
         base = ydl_base(cookiefile=INSTA_COOKIES)
         client_tries = [None]
@@ -389,7 +389,7 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
                     return [{"start_time": _s, "end_time": _e}]
 
                 opts["download_ranges"] = _ranges
-                opts["force_keyframes_at_cuts"] = True
+                opts["force_keyframes_at_cuts"] = bool(exact_cut)
 
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:

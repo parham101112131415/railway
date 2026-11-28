@@ -7187,6 +7187,80 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     pass
 
 
+    # ── دانلود تکه‌ای برای فایل‌های بزرگ‌تر از سقف دیسک (ریلوی ~۵۰۰MB):
+    # هر تکه جدا دانلود، ارسال و بلافاصله پاک می‌شه؛ دیسک هیچ‌وقت
+    # بیشتر از یه تکه رو نگه نمی‌داره. (ایده‌ی خود پرهام، ۲۰۲۶-۱۱-۲۸)
+    _chunked = False
+    if (not job.get("is_audio") and not job.get("section")
+            and not job.get("burn_subs") and not job.get("translate_fa")
+            and not job.get("compress") and not job.get("sub_lang")):
+        try:
+            _est = _job_size_bytes(job)
+            _dur = float((job.get("inf") or {}).get("duration") or 0)
+            _cap = int(os.environ.get("CHUNKED_DL_BYTES", 250 * 1024 * 1024))
+            if _est > _cap and _dur > 0:
+                _chunked = True
+        except Exception:
+            _chunked = False
+    if _chunked:
+        import math
+        _n = max(2, math.ceil(_est / _cap))
+        _sec = _dur / _n
+        _title = ((job.get("inf") or {}).get("title") or "ویدیو")[:70]
+        _sent = 0
+        try:
+            for _i in range(_n):
+                if cancel_event.is_set():
+                    await prog_msg.edit_text("🚫 دانلود لغو شد.")
+                    CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+                    return "__cancelled__"
+                _s = _i * _sec
+                _e = _dur if _i == _n - 1 else (_i + 1) * _sec
+                try:
+                    await prog_msg.edit_text(
+                        f"{q_hdr}📦 قسمت {_i + 1} از {_n} — در حال دانلود…",
+                        reply_markup=kb)
+                except Exception:
+                    pass
+                _pp = await asyncio.to_thread(
+                    dl.download, url, job.get("fmt"), is_audio=False,
+                    progress_hook=ydl_hook, section=(_s, _e), exact_cut=False)
+                if not _pp or not os.path.exists(_pp):
+                    raise RuntimeError("خروجی دانلود این تکه خالی بود")
+                try:
+                    await prog_msg.edit_text(
+                        f"{q_hdr}📦 قسمت {_i + 1} از {_n} — در حال ارسال…",
+                        reply_markup=kb)
+                except Exception:
+                    pass
+                await send_file_smart(
+                    ctx.bot, chat_id, _pp,
+                    caption=f"📦 قسمت {_i + 1} از {_n} — {_title}")
+                cleanup_path(_pp)
+                _sent += 1
+            try:
+                await prog_msg.edit_text(
+                    f"✅ همه‌ی {_n} قسمت ارسال شد — {_title}")
+            except Exception:
+                pass
+            CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+            return None
+        except Exception as e:
+            if str(e) == "__cancel__":
+                try:
+                    await prog_msg.edit_text("🚫 دانلود لغو شد.")
+                except Exception:
+                    pass
+                CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+                return "__cancelled__"
+            try:
+                await prog_msg.edit_text(
+                    f"❌ دانلود تکه‌ای در قسمت {_sent + 1} از {_n} ناموفق بود: {e}")
+            except Exception:
+                pass
+            CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+            return None
+
     # دانلود مستقیم — ری‌ترای توی downloader.py هندل میشه (با continuedl)
     path = None
     state["downloaded"] = 0
