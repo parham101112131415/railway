@@ -224,6 +224,11 @@ class _UploadProgressFile:
     def read(self, n=-1):
         chunk = self._f.read(n)
         self._sent += len(chunk)
+        if self._on_progress:
+            try:
+                self._on_progress(self._sent)
+            except Exception:
+                pass
         return chunk
 
     def __getattr__(self, name):
@@ -7572,7 +7577,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         for attempt in range(max_retries):
             assumed_bps = get_assumed_upload_bps()
             t_start = time.time()
-            upload_state = {"done": False, "t0": t_start, "bps": assumed_bps}
+            upload_state = {"done": False, "t0": t_start, "bps": assumed_bps, "sent": 0}
 
             async def upload_progress_edit():
                 last = ""
@@ -7581,8 +7586,13 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     if upload_state["done"]:
                         break
                     elapsed = max(0.1, time.time() - upload_state["t0"])
-                    bps = upload_state["bps"] or (20 * 1024)
-                    est_sent = min(elapsed * bps, sz * 0.97)
+                    _real = upload_state.get("sent") or 0
+                    if _real > 0:
+                        bps = _real / elapsed
+                        est_sent = min(_real, sz * 0.99)
+                    else:
+                        bps = upload_state["bps"] or (20 * 1024)
+                        est_sent = min(elapsed * bps, sz * 0.97)
                     pct = min(est_sent / max(sz, 1) * 100, 97.0)
                     filled = int(pct / 5)
                     bar = "▓" * filled + "░" * (20 - filled)
@@ -7651,7 +7661,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     break
 
                 with open(path, "rb") as f:
-                    pf = _UploadProgressFile(f, sz)
+                    pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                     if job.get("is_audio"):
                         try:
                             sent_msg = await ctx.bot.send_audio(
@@ -7665,7 +7675,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         except Exception as ea:
                             print(f"[done] send_audio failed: {ea}", flush=True)
                             f.seek(0)
-                            pf = _UploadProgressFile(f, sz)
+                            pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                             sent_msg = await ctx.bot.send_document(
                                 chat_id, document=pf,
                                 caption=audio_caption,
@@ -7686,7 +7696,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                             except Exception as ev:
                                 print(f"[done] send_video failed, fallback to document: {ev}", flush=True)
                                 f.seek(0)
-                                pf = _UploadProgressFile(f, sz)
+                                pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                                 sent_msg = await ctx.bot.send_document(
                                     chat_id, document=pf,
                                     caption="✅ دانلود تمام شد",
