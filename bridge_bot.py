@@ -4326,12 +4326,21 @@ async def deliver_share(update, ctx, share_id, password=None):
     try:
         await update.message.reply_text(f"⏳ در حال ارسال: {title}")
         sent_msg = None
+        song_markup = None
+        if is_audio_file:
+            _t, _a = title, ""
+            for _sep in (" – ", " — ", " - "):
+                if _sep in _t:
+                    _a, _t = _t.split(_sep, 1)
+                    break
+            song_markup = _song_full_markup(
+                {"tag_title": _t.strip(), "tag_artist": _a.strip()}, None)
         cached_file_id = rec.get("file_id")
 
         if cached_file_id:
             try:
                 if is_audio_file:
-                    sent_msg = await ctx.bot.send_audio(chat_id, audio=cached_file_id, caption=f"🎵 {title}")
+                    sent_msg = await ctx.bot.send_audio(chat_id, audio=cached_file_id, caption=f"🎵 {title}", reply_markup=song_markup)
                 else:
                     sent_msg = await ctx.bot.send_document(chat_id, document=cached_file_id, caption=f"🎬 {title}")
             except Exception as e:
@@ -4345,7 +4354,7 @@ async def deliver_share(update, ctx, share_id, password=None):
             if cached_from_catalog:
                 try:
                     if is_audio_file:
-                        sent_msg = await ctx.bot.send_audio(chat_id, audio=cached_from_catalog, caption=f"🎵 {title}")
+                        sent_msg = await ctx.bot.send_audio(chat_id, audio=cached_from_catalog, caption=f"🎵 {title}", reply_markup=song_markup)
                     else:
                         sent_msg = await ctx.bot.send_document(chat_id, document=cached_from_catalog, caption=f"🎬 {title}")
                     print(f"[share] ارسال مستقیم با file_id کاتالوگ؛ بدون آپلود مجدد", flush=True)
@@ -4359,6 +4368,7 @@ async def deliver_share(update, ctx, share_id, password=None):
                     try:
                         sent_msg = await ctx.bot.send_audio(
                             chat_id, audio=f, caption=f"🎵 {title}",
+                            reply_markup=song_markup,
                             read_timeout=900, write_timeout=900,
                         )
                     except Exception:
@@ -5925,6 +5935,38 @@ def _reel_shortcode(url):
     return m.group(1) if m else None
 
 
+def _song_full_markup(job, existing=None):
+    """دکمه‌های کامل آهنگ (متن/ترجمه/LRC/مشابه/تند/کند/کیفیت دیگه) رو به
+    مارک‌آپ یه جاب آهنگ وصل می‌کنه — برای همه‌ی آهنگ‌ها، نه فقط اسپاتیفای.
+    ردیف lyrics: خودمون حذف می‌شه؛ دکمه‌ی متنِ ماژول موزیک جاشو می‌گیره."""
+    try:
+        title = (job.get("tag_title") or "").strip()
+        if not title:
+            return existing
+        if existing:
+            for r in existing.inline_keyboard:
+                if r and (r[0].callback_data or "").startswith("lyr:"):
+                    return existing  # قبلاً دکمه‌های کامل وصل شده
+        sid = _music.register_track_info({
+            "title": title,
+            "artist": (job.get("tag_artist") or "").strip(),
+            "cover_url": job.get("tag_cover_url"),
+            "ytid": job.get("ytid") or None,
+        })
+        rows = [list(r) for r in
+                _music.song_action_buttons(sid, _music.DEFAULT_QUALITY).inline_keyboard]
+        if existing:
+            for r in existing.inline_keyboard:
+                cb = (r[0].callback_data or "") if r else ""
+                if cb.startswith("lyrics:"):
+                    continue
+                rows.append(list(r))
+        return InlineKeyboardMarkup(rows)
+    except Exception as e:
+        print(f"[song-buttons] attach failed: {e}", flush=True)
+        return existing
+
+
 # رجیستری دکمه‌ی «این نیست؟ از جنسیس بیار»: {shortcode: reel_url}
 _GENESIS_RETRY_URLS = {}
 
@@ -6076,6 +6118,9 @@ async def _send_genesis_reel_song(ctx, chat_id, key, fid):
         extra_markup = InlineKeyboardMarkup([
             [InlineKeyboardButton("📝 متن آهنگ", callback_data=f"lyrics:{lyrics_id}")]
         ])
+    if title:
+        extra_markup = _song_full_markup(
+            {"tag_title": title, "tag_artist": artist}, extra_markup)
     await ctx.bot.send_audio(
         chat_id, audio=fid, reply_markup=extra_markup,
         read_timeout=600, write_timeout=600)
@@ -7574,6 +7619,8 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         # ارسال با نوار پیشرفت زمان‌محور (نه read دیسک)
         max_retries = 3
         extra_markup = job.get("extra_markup")
+        if job.get("is_audio"):
+            extra_markup = _song_full_markup(job, extra_markup)
         sent_msg = None
         kind_label = "آهنگ" if job.get("is_audio") else "فایل"
 
