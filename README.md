@@ -60,7 +60,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-## ⚡ What is this?
+<img src="assets/h-what.svg" width="100%" alt="What is this?"/>
 
 **King Downloader** is a private, full-power Telegram media bot. Send it a link — it hunts down the
 best available quality, downloads it, and delivers it back **inside Telegram**, even when the file
@@ -111,7 +111,7 @@ flowchart LR
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 📊 The forge behind the crown
+<img src="assets/h-forge.svg" width="100%" alt="The forge behind the crown"/>
 
 <div align="center">
 <img height="165" src="https://github-readme-stats.vercel.app/api?username=parham101112131415&show_icons=true&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&icon_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
@@ -124,9 +124,6 @@ flowchart LR
 <img src="https://github-profile-trophy.vercel.app/?username=parham101112131415&theme=radical&no-frame=true&column=6&margin-w=8&title=Commit,Repository,Star,Follower,Issue,PullRequest"/>
 <br/>
 <img src="https://raw.githubusercontent.com/parham101112131415/railway/output/github-contribution-grid-snake-dark.svg" width="92%" alt="The snake eats the contribution graph"/>
-<br/>
-<a href="https://github.com/parham101112131415/railway"><img height="120" src="https://github-readme-stats.vercel.app/api/pin/?username=parham101112131415&repo=railway&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/></a>
-<a href="https://github.com/parham101112131415/parham-3x-ui"><img height="120" src="https://github-readme-stats.vercel.app/api/pin/?username=parham101112131415&repo=parham-3x-ui&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/></a>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
@@ -148,7 +145,7 @@ flowchart LR
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 🚀 Deployment
+<img src="assets/h-deploy.svg" width="100%" alt="Deployment"/>
 
 ```bash
 # The image is published automatically on every push:
