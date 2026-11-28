@@ -119,7 +119,7 @@ except Exception:
     SPLIT_OK = False
     async def send_file_smart(bot, chat_id, path, caption=None, is_audio=False, chunk_size=None):
         with open(path, "rb") as f:
-            return await bot.send_document(chat_id, document=f, caption=caption or "", read_timeout=3600, write_timeout=3600)
+            return await bot.send_document(chat_id, document=f, caption=caption or "", read_timeout=900, write_timeout=900)
     def cleanup_path(path, also_parts=True):
         try:
             if path and os.path.isfile(path):
@@ -4359,18 +4359,18 @@ async def deliver_share(update, ctx, share_id, password=None):
                     try:
                         sent_msg = await ctx.bot.send_audio(
                             chat_id, audio=f, caption=f"🎵 {title}",
-                            read_timeout=3600, write_timeout=3600,
+                            read_timeout=900, write_timeout=900,
                         )
                     except Exception:
                         f.seek(0)
                         sent_msg = await ctx.bot.send_document(
                             chat_id, document=f, caption=f"🎬 {title}",
-                            read_timeout=3600, write_timeout=3600,
+                            read_timeout=900, write_timeout=900,
                         )
                 else:
                     sent_msg = await ctx.bot.send_document(
                         chat_id, document=f, caption=f"🎬 {title}",
-                        read_timeout=3600, write_timeout=3600,
+                        read_timeout=900, write_timeout=900,
                     )
             new_file_id = None
             if sent_msg.audio:
@@ -6922,7 +6922,7 @@ async def generate_and_send_subtitled_video(update, ctx, chat_id, url, inf):
         with open(out_path, "rb") as f:
             await ctx.bot.send_video(
                 chat_id, video=f, caption="🎬 با زیرنویس فارسی خودکار",
-                read_timeout=3600, write_timeout=3600,
+                read_timeout=900, write_timeout=900,
             )
         await status_msg.delete()
         try:
@@ -7569,7 +7569,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             return
 
         # ارسال با نوار پیشرفت زمان‌محور (نه read دیسک)
-        max_retries = 5
+        max_retries = 3
         extra_markup = job.get("extra_markup")
         sent_msg = None
         kind_label = "آهنگ" if job.get("is_audio") else "فایل"
@@ -7605,6 +7605,8 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         f"({mb_:.1f}/{tmb:.1f} MB) | {_fmt_speed(bps)}\n"
                         f"⏱ باقیمانده حدودی: {_fmt_eta(remain)}"
                     )
+                    if _real == 0 and elapsed > 120:
+                        txt += "\n⚠️ هنوز انتقالی شروع نشده — اگه آپلود گیر کرده باشه خودکار دوباره تلاش می‌کنه"
                     if txt != last:
                         last = txt
                         try:
@@ -7670,7 +7672,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                                 title=job.get("tag_title") or None,
                                 performer=job.get("tag_artist") or None,
                                 reply_markup=extra_markup,
-                                read_timeout=3600, write_timeout=3600,
+                                read_timeout=900, write_timeout=900,
                             )
                         except Exception as ea:
                             print(f"[done] send_audio failed: {ea}", flush=True)
@@ -7680,7 +7682,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                                 chat_id, document=pf,
                                 caption=audio_caption,
                                 reply_markup=extra_markup,
-                                read_timeout=3600, write_timeout=3600,
+                                read_timeout=900, write_timeout=900,
                             )
                     else:
                         _v_exts = (".mp4", ".mkv", ".mov", ".webm", ".m4v", ".ts", ".avi")
@@ -7691,7 +7693,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                                     caption="✅ دانلود تمام شد",
                                     supports_streaming=True,
                                     reply_markup=extra_markup,
-                                    read_timeout=3600, write_timeout=3600,
+                                    read_timeout=900, write_timeout=900,
                                 )
                             except Exception as ev:
                                 print(f"[done] send_video failed, fallback to document: {ev}", flush=True)
@@ -7701,14 +7703,14 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                                     chat_id, document=pf,
                                     caption="✅ دانلود تمام شد",
                                     reply_markup=extra_markup,
-                                    read_timeout=3600, write_timeout=3600,
+                                    read_timeout=900, write_timeout=900,
                                 )
                         else:
                             sent_msg = await ctx.bot.send_document(
                                 chat_id, document=pf,
                                 caption="✅ دانلود تمام شد",
                                 reply_markup=extra_markup,
-                                read_timeout=3600, write_timeout=3600,
+                                read_timeout=900, write_timeout=900,
                             )
 
                 elapsed = max(0.5, time.time() - t_start)
