@@ -7662,8 +7662,11 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         pass
                     break
 
+                # حالت سرور محلی: فایل رو با مسیر می‌فرستیم تا خود Bot API از دیسک بخونه —
+                # رد کردن کل فایل از توی پایتون کانتینر رو وسط ارسال می‌کشت (ری‌استارت بی‌ارور).
+                _LOCAL_PATH_SEND = bool(getattr(cfg, "TELEGRAM_LOCAL_API", False))
                 with open(path, "rb") as f:
-                    pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                    pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                     if job.get("is_audio"):
                         try:
                             sent_msg = await ctx.bot.send_audio(
@@ -7677,7 +7680,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         except Exception as ea:
                             print(f"[done] send_audio failed: {ea}", flush=True)
                             f.seek(0)
-                            pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                            pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                             sent_msg = await ctx.bot.send_document(
                                 chat_id, document=pf,
                                 caption=audio_caption,
@@ -7698,7 +7701,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                             except Exception as ev:
                                 print(f"[done] send_video failed, fallback to document: {ev}", flush=True)
                                 f.seek(0)
-                                pf = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                                pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
                                 sent_msg = await ctx.bot.send_document(
                                     chat_id, document=pf,
                                     caption="✅ دانلود تمام شد",
@@ -9791,7 +9794,7 @@ def main():
         )
         if _local:
             _base = str(getattr(cfg, "LOCAL_API_URL", "http://127.0.0.1:8081")).rstrip("/")
-            b = b.base_url(f"{_base}/bot").base_file_url(f"{_base}/file/bot")
+            b = b.base_url(f"{_base}/bot").base_file_url(f"{_base}/file/bot").local_mode(True)
         a = b.build()
         # گیت لیست مجاز — قبل از همه‌ی هندلرها (حتی گروه ‎-۱‎)
         a.add_handler(TypeHandler(Update, _whitelist_gate), group=-2)
