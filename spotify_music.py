@@ -1279,6 +1279,35 @@ def user_lock(uid):
 
 
 # ---------------------------------------------------------------- helpers ---
+def register_track_info(info):
+    """یه آهنگ از بیرون ماژول (مثلاً آهنگی که بات اصلی از یوتیوب/ریلز دانلود
+    کرده) رو ثبت می‌کنه تا دکمه‌های زیر آهنگ براش کار کنن — sid از نوع q:."""
+    import uuid as _uuid
+    key = _uuid.uuid4().hex[:10]
+    _pending[key] = {
+        "title": info.get("title") or "", "artist": info.get("artist") or "",
+        "cover_url": info.get("cover_url"), "album": info.get("album"),
+        "year": info.get("year"), "duration": info.get("duration"),
+        "track_no": None, "sid": f"q:{key}", "ytid": info.get("ytid"),
+    }
+    while len(_pending) > 400:
+        _pending.pop(next(iter(_pending)))
+    return f"q:{key}"
+
+
+def song_action_buttons(sid, quality):
+    """دکمه‌های زیر آهنگ — یه منبع واحد برای همه‌ی مسیرهای ارسال آهنگ."""
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("متن آهنگ 📝", callback_data=f"lyr:{sid}"),
+         InlineKeyboardButton("🌐 ترجمه", callback_data=f"tr:{sid}")],
+        [InlineKeyboardButton("📄 فایل LRC", callback_data=f"lrc:{sid}"),
+         InlineKeyboardButton("🎧 مشابه", callback_data=f"sim:{sid}")],
+        [InlineKeyboardButton("⚡ تند", callback_data=f"nc:{quality}:{sid}"),
+         InlineKeyboardButton("🐌 کند", callback_data=f"sl:{quality}:{sid}")],
+        [InlineKeyboardButton("🔄 کیفیت دیگه", callback_data=f"rq:{sid}")],
+    ])
+
+
 def quality_keyboard(prefix, sid_or_query):
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("128kbps", callback_data=f"{prefix}:128:{sid_or_query}"),
@@ -1342,15 +1371,7 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
             except Exception:
                 thumb_path = None
         sid = info.get("sid", "")
-        buttons = [
-            [InlineKeyboardButton("متن آهنگ 📝", callback_data=f"lyr:{sid}"),
-             InlineKeyboardButton("🌐 ترجمه", callback_data=f"tr:{sid}")],
-            [InlineKeyboardButton("📄 فایل LRC", callback_data=f"lrc:{sid}"),
-             InlineKeyboardButton("🎧 مشابه", callback_data=f"sim:{sid}")],
-            [InlineKeyboardButton("⚡ تند", callback_data=f"nc:{quality}:{sid}"),
-             InlineKeyboardButton("🐌 کند", callback_data=f"sl:{quality}:{sid}")],
-            [InlineKeyboardButton("🔄 کیفیت دیگه", callback_data=f"rq:{sid}")],
-        ]
+        buttons = [list(r) for r in song_action_buttons(sid, quality).inline_keyboard]
         if extra_buttons:
             buttons.extend(extra_buttons)
         caption = build_caption(info, quality)
@@ -1664,7 +1685,10 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         # quality chosen for a track: q:<quality>:<sid>
         _, quality, sid = data.split(":", 2)
         await q.edit_message_text(f"⏳ دانلود با کیفیت {quality}kbps…")
-        info = await loop.run_in_executor(None, spotify_track_info, sid)
+        if sid.startswith("q:"):
+            info = _pending.get(sid[2:])
+        else:
+            info = await loop.run_in_executor(None, spotify_track_info, sid)
         if not info:
             await q.message.reply_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
             return
@@ -1696,7 +1720,10 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if sid.startswith("yt:"):
             await q.message.reply_text("برای این آهنگ اسم دقیق ندارم، متنش رو پیدا نکردم 😕")
             return
-        info = await loop.run_in_executor(None, spotify_track_info, sid)
+        if sid.startswith("q:"):
+            info = _pending.get(sid[2:])
+        else:
+            info = await loop.run_in_executor(None, spotify_track_info, sid)
         if not info:
             await q.message.reply_text("نتونستم اسم آهنگ رو بگیرم 😕")
             return
@@ -1726,6 +1753,10 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif sid.startswith("sc:"):
             sc_url = _pending.get("sc" + sid[3:], "")
             info = await loop.run_in_executor(None, soundcloud_info, sc_url) if sc_url else None
+            if info:
+                title, artist = info["title"], info["artist"]
+        elif sid.startswith("q:"):
+            info = _pending.get(sid[2:])
             if info:
                 title, artist = info["title"], info["artist"]
         else:
@@ -1761,6 +1792,10 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif sid.startswith("sc:"):
             sc_url = _pending.get("sc" + sid[3:], "")
             info = await loop.run_in_executor(None, soundcloud_info, sc_url) if sc_url else None
+            if info:
+                title, artist = info["title"], info["artist"]
+        elif sid.startswith("q:"):
+            info = _pending.get(sid[2:])
             if info:
                 title, artist = info["title"], info["artist"]
         else:
@@ -1802,6 +1837,12 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 query = None  # handled via ytid below
                 info = {"title": "YouTube audio", "artist": "Unknown", "cover_url": None,
                         "album": None, "year": None, "duration": None, "track_no": None, "sid": sid}
+            elif sid.startswith("q:"):
+                info = _pending.get(sid[2:])
+                if not info:
+                    await status.edit_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
+                    return
+                info["sid"] = sid
             else:
                 info = await loop.run_in_executor(None, spotify_track_info, sid)
                 if not info:
@@ -1860,7 +1901,10 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if sid.startswith("yt:"):
             await q.message.reply_text("برای این آهنگ پیشنهاد مشابه ندارم 😕")
             return
-        info = await loop.run_in_executor(None, spotify_track_info, sid)
+        if sid.startswith("q:"):
+            info = _pending.get(sid[2:])
+        else:
+            info = await loop.run_in_executor(None, spotify_track_info, sid)
         if not info or not info.get("artist"):
             await q.message.reply_text("نتونستم آرتیست رو پیدا کنم 😕")
             return
