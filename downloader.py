@@ -348,92 +348,104 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
     t = threading.Thread(target=_tick, daemon=True)
     t.start()
 
+    # ترتیب تلاش‌ها: وقتی کاربر یه فرمت مشخص (format_id) انتخاب کرده،
+    # اول همون فرمت دقیق روی همهٔ کلاینت‌ها امتحان می‌شه و فقط اگه هیچ‌جا
+    # نشد، فرمت‌های عمومی میان. قبلاً ترتیب کلاینت‌محور بود: کلاینت android
+    # که لیست فرمتش محدوده، با «bestvideo+bestaudio» عمومی موفق می‌شد و یه
+    # انکود سبک‌تر از انتخاب منو دانلود می‌شد (۱۶۰MB به‌جای ۲۰۰MB —
+    # گزارش پرهام ۲۰۲۶-۱۱-۲۸، مقایسه با @instadowbot).
+    _is_exact = bool(fmt_code) and str(fmt_code).isdigit() and not is_audio
+    if _is_exact and len(format_tries) > 1:
+        attempts = [(c, format_tries[0]) for c in client_tries]
+        attempts += [(c, f) for c in client_tries for f in format_tries[1:]]
+    else:
+        attempts = [(c, f) for c in client_tries for f in format_tries]
+
     last_err = None
-    for clients in client_tries:
-        for fmt in format_tries:
-            opts = dict(base)
-            opts.update(
-                {
-                    "progress_hooks": [progress_hook] if progress_hook else [_progress_hook],
-                    "quiet": True,
-                    "no_warnings": True,
-                    "outtmpl": outtmpl,
-                    "format": fmt,
-                }
-            )
-            if clients:
-                opts["extractor_args"] = {"youtube": {"player_client": clients}}
-            if clients == ["android"]:
-                # android باید بدون کوکی بره؛ با کوکی فقط استوری‌بورد می‌ده
+    for clients, fmt in attempts:
+        opts = dict(base)
+        opts.update(
+            {
+                "progress_hooks": [progress_hook] if progress_hook else [_progress_hook],
+                "quiet": True,
+                "no_warnings": True,
+                "outtmpl": outtmpl,
+                "format": fmt,
+            }
+        )
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        if clients == ["android"]:
+            # android باید بدون کوکی بره؛ با کوکی فقط استوری‌بورد می‌ده
+            opts.pop("cookiefile", None)
+        if is_audio:
+            opts["postprocessors"] = [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
+            ]
+        else:
+            opts["merge_output_format"] = "mp4"
+        if sub_lang:
+            langs = [sub_lang]
+            if sub_lang.startswith("fa"):
+                for extra in ("fa", "fa-IR", "fa-AF"):
+                    if extra not in langs:
+                        langs.append(extra)
+            opts["writesubtitles"] = True
+            opts["writeautomaticsub"] = True
+            opts["subtitleslangs"] = langs
+            opts["subtitlesformat"] = "srt/vtt/best"
+        if section and len(section) == 2:
+            start_t, end_t = float(section[0]), float(section[1])
+
+            def _ranges(info_dict, ydl, _s=start_t, _e=end_t):
+                return [{"start_time": _s, "end_time": _e}]
+
+            opts["download_ranges"] = _ranges
+            opts["force_keyframes_at_cuts"] = bool(exact_cut)
+
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                state["done"] = True
+                if not info:
+                    continue
+                if "requested_downloads" in info and info["requested_downloads"]:
+                    p = info["requested_downloads"][0].get("filepath")
+                    if p:
+                        return p
+                path = ydl.prepare_filename(info)
+                if is_audio:
+                    base_p = os.path.splitext(path)[0]
+                    for ext in (".mp3", ".m4a", ".opus", ".ogg"):
+                        if os.path.exists(base_p + ext):
+                            return base_p + ext
+                if path and os.path.exists(path):
+                    return path
+                return path
+        except Exception as e:
+            last_err = e
+            err = str(e).lower()
+            print(f"\n⚠️ فرمت «{fmt}» (client={clients}) نشد: {e}", flush=True)
+            if is_instagram_url(url) and "http error 400" in err and "cookiefile" in opts:
                 opts.pop("cookiefile", None)
-            if is_audio:
-                opts["postprocessors"] = [
-                    {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
-                ]
-            else:
-                opts["merge_output_format"] = "mp4"
-            if sub_lang:
-                langs = [sub_lang]
-                if sub_lang.startswith("fa"):
-                    for extra in ("fa", "fa-IR", "fa-AF"):
-                        if extra not in langs:
-                            langs.append(extra)
-                opts["writesubtitles"] = True
-                opts["writeautomaticsub"] = True
-                opts["subtitleslangs"] = langs
-                opts["subtitlesformat"] = "srt/vtt/best"
-            if section and len(section) == 2:
-                start_t, end_t = float(section[0]), float(section[1])
-
-                def _ranges(info_dict, ydl, _s=start_t, _e=end_t):
-                    return [{"start_time": _s, "end_time": _e}]
-
-                opts["download_ranges"] = _ranges
-                opts["force_keyframes_at_cuts"] = bool(exact_cut)
-
+                base = ydl_base(cookiefile=None, use_cookies=False)
+                print("🔄 بدون کوکی ادامه", flush=True)
+                continue
+            if "format is not available" in err or "requested format" in err:
+                continue
+            if "sign in" in err or "bot" in err:
+                continue
             try:
+                time.sleep(2)
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     info = ydl.extract_info(url, download=True)
                     state["done"] = True
-                    if not info:
-                        continue
-                    if "requested_downloads" in info and info["requested_downloads"]:
-                        p = info["requested_downloads"][0].get("filepath")
-                        if p:
-                            return p
-                    path = ydl.prepare_filename(info)
-                    if is_audio:
-                        base_p = os.path.splitext(path)[0]
-                        for ext in (".mp3", ".m4a", ".opus", ".ogg"):
-                            if os.path.exists(base_p + ext):
-                                return base_p + ext
-                    if path and os.path.exists(path):
+                    path = ydl.prepare_filename(info) if info else None
+                    if path:
                         return path
-                    return path
-            except Exception as e:
-                last_err = e
-                err = str(e).lower()
-                print(f"\n⚠️ فرمت «{fmt}» (client={clients}) نشد: {e}", flush=True)
-                if is_instagram_url(url) and "http error 400" in err and "cookiefile" in opts:
-                    opts.pop("cookiefile", None)
-                    base = ydl_base(cookiefile=None, use_cookies=False)
-                    print("🔄 بدون کوکی ادامه", flush=True)
-                    continue
-                if "format is not available" in err or "requested format" in err:
-                    continue
-                if "sign in" in err or "bot" in err:
-                    continue
-                try:
-                    time.sleep(2)
-                    with yt_dlp.YoutubeDL(opts) as ydl:
-                        info = ydl.extract_info(url, download=True)
-                        state["done"] = True
-                        path = ydl.prepare_filename(info) if info else None
-                        if path:
-                            return path
-                except Exception as e2:
-                    last_err = e2
-                    continue
+            except Exception as e2:
+                last_err = e2
+                continue
 
     state["done"] = True
     if last_err:
