@@ -2,3 +2,11 @@ __pycache__/
 *.pyc
 *.bak-*
 downloads/
+
+# secrets — provided via Railway Variables at runtime
+genesis_harvest.session
+cookies.txt
+instagram_cookies.txt
+movie_bot/instagram_cookies.txt
+movie_bot/.env
+xray-client.json
