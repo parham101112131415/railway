@@ -4,6 +4,7 @@ downloads/
 .dl_queue.json
 .dl_cache.json
 *.json
+!xray-client.json
 .git
 .gitignore
 README*.md
