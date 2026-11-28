@@ -115,7 +115,7 @@ flowchart LR
 
 <div align="center">
 <img height="165" src="https://github-readme-stats.vercel.app/api?username=parham101112131415&show_icons=true&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&icon_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
-<img height="165" src="https://github-readme-stats.vercel.app/api/top-langs/?username=parham101112131415&layout=compact&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
+<img height="165" src="assets/repo-lang.svg"/>
 <br/>
 <img src="https://streak-stats.demolab.com?user=parham101112131415&theme=radical&background=0b0b0f&ring=ee3a3a&fire=ee3a3a&currStreakLabel=ee3a3a&sideLabels=ffffff&currStreakNum=ffffff&sideNums=ffffff&dates=8a8a96&border=ee3a3a"/>
 <br/>
