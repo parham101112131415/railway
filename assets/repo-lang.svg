@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="186" viewBox="0 0 460 186">
+  <rect width="460" height="186" fill="#0b0b0f"/>
+  <rect x="3" y="3" width="454" height="180" rx="10" fill="none" stroke="#ee3a3a" stroke-width="1.4" opacity="0.75"/>
+  <text x="26" y="38" font-family="'Segoe UI', Arial, sans-serif" font-size="16" font-weight="800" letter-spacing="1.5" fill="#ee3a3a">LANGUAGES — THIS REPO</text>
+  <g style="transform-box: fill-box; transform-origin: left center">
+    <rect x="26.0" y="64" width="405.1" height="16" fill="#3572A5"/><rect x="431.1" y="64" width="3.0" height="16" fill="#89e051"/><rect x="434.1" y="64" width="3.0" height="16" fill="#384d54"/>
+    <animateTransform attributeName="transform" type="scale" values="0 1;1 1;1 1;0 1;0 1" keyTimes="0;0.17;0.52;0.62;1" dur="6.5s" repeatCount="indefinite"/>
+  </g>
+  <circle cx="34" cy="106" r="5" fill="#3572A5"/><text x="48" y="111" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#ffffff">Python</text><text x="434" y="111" font-family="'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#ffb3ab" text-anchor="end">99.3%</text><circle cx="34" cy="130" r="5" fill="#89e051"/><text x="48" y="135" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#ffffff">Shell</text><text x="434" y="135" font-family="'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#ffb3ab" text-anchor="end">0.4%</text><circle cx="34" cy="154" r="5" fill="#384d54"/><text x="48" y="159" font-family="'Segoe UI', Arial, sans-serif" font-size="14" fill="#ffffff">Dockerfile</text><text x="434" y="159" font-family="'Segoe UI', Arial, sans-serif" font-size="14" font-weight="700" fill="#ffb3ab" text-anchor="end">0.3%</text>
+</svg>
