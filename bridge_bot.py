@@ -7572,6 +7572,14 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 if _full:
                     job["full_info"] = _full
                     await asyncio.to_thread(_music.apply_full_tags, path, _full)
+                    # کپشن کامل روی خود آهنگ — دقیقاً مثل خروجی اسپاتیفای
+                    try:
+                        if not job.get("caption") and _full.get("artist") and _full.get("title"):
+                            job["caption"] = _music.build_caption(
+                                _full,
+                                job.get("audio_quality") or _music.DEFAULT_QUALITY)
+                    except Exception:
+                        pass
             except Exception as e:
                 print(f"[fullinfo] ناموفق: {e}", flush=True)
             try:
