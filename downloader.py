@@ -158,6 +158,11 @@ def info(url, playlist=False):
         opts["noplaylist"] = False
         opts["extract_flat"] = True
 
+    # پروکسی تونل (DL_PROXY) فقط برای اینستا/تیک‌تاکه — یوتیوب باید مستقیم
+    # بره (مسیر مستقیم ریلوی بود که کیفیت 720p رو باز کرد).
+    if not (is_instagram_url(url) or is_tiktok_url(url)):
+        opts.pop("proxy", None)
+
     # ترتیب تلاش‌ها: اول حالت عادی (با کوکی)، بعد android بدون کوکی —
     # از آی‌پی‌های دیتاسنتری کلاینت‌های وب/tv یا «صفحه را ریلود کن» و
     # «بات نیستی؟» می‌گیرن یا با کوکیِ خراب فقط استوری‌بورد برمی‌گردونن،
@@ -165,6 +170,7 @@ def info(url, playlist=False):
     tries = [opts]
     if not (is_instagram_url(url) or is_tiktok_url(url)):
         _a = ydl_base(use_cookies=False)
+        _a.pop("proxy", None)
         _a["extractor_args"] = {"youtube": {"player_client": ["android"]}}
         if playlist:
             _a["noplaylist"] = False
@@ -188,7 +194,7 @@ def info(url, playlist=False):
             return inf
         except Exception as e:
             last_err = e
-            if is_instagram_url(url) and "cookiefile" in o and "http error 400" in str(e).lower():
+            if is_instagram_url(url) and "cookiefile" in o and ("http error 400" in str(e).lower() or "http error 401" in str(e).lower()):
                 o.pop("cookiefile", None)
                 print("[downloader] کوکی کهنه اینستا — بدون کوکی ادامه", flush=True)
                 continue
@@ -330,6 +336,9 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             print("[downloader] کوکی فقط استوری‌بورد می‌ده — بدون کوکی دانلود می‌کنم", flush=True)
             base = ydl_base(use_cookies=False)
 
+    if not (is_instagram_url(url) or is_tiktok_url(url)):
+        base.pop("proxy", None)
+
     outtmpl = os.path.join(DOWNLOAD_DIR, "%(title).80s.%(ext)s")
     format_tries = [
         _pick_format(fmt_code, is_audio, audio_idx),
@@ -446,7 +455,7 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             last_err = e
             err = str(e).lower()
             print(f"\n⚠️ فرمت «{fmt}» (client={clients}) نشد: {e}", flush=True)
-            if is_instagram_url(url) and "http error 400" in err and "cookiefile" in opts:
+            if is_instagram_url(url) and ("http error 400" in err or "http error 401" in err) and "cookiefile" in opts:
                 opts.pop("cookiefile", None)
                 base = ydl_base(cookiefile=None, use_cookies=False)
                 print("🔄 بدون کوکی ادامه", flush=True)
