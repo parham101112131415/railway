@@ -22,12 +22,24 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 🎬 See it in action
+<img src="assets/h-action.svg" width="100%" alt="See it in action"/>
 
 <div align="center">
 <img src="assets/demo.gif" width="760" alt="Live demo: link in, 1.42 GB file out — in one message"/>
 <br/>
 <i>That progress bar is real. That 1.42 GB arrived in a <b>single</b> Telegram message.</i>
+</div>
+
+<img src="assets/divider.svg" width="100%"/>
+
+<img src="assets/h-song.svg" width="100%" alt="Song ID — live"/>
+
+<div align="center">
+<img src="assets/eq.svg" width="100%" alt="Now identifying"/>
+<br/>
+<img src="assets/song.gif" width="760" alt="Song ID demo: reel in, exact song + dossier + synced lyrics out"/>
+<br/>
+<i>A real case: this exact reel stumped everyone — the bot named it in seconds, at 100% match.</i>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
@@ -42,7 +54,7 @@ is **2 GB**. No sketchy websites, no ads, no "click here and wait 30 seconds" no
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 🔥 Features
+<img src="assets/h-features.svg" width="100%" alt="Features"/>
 
 | | |
 |---|---|
@@ -63,7 +75,7 @@ is **2 GB**. No sketchy websites, no ads, no "click here and wait 30 seconds" no
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 🏗️ Architecture
+<img src="assets/h-arch.svg" width="100%" alt="Architecture"/>
 
 ```mermaid
 flowchart LR
@@ -84,11 +96,13 @@ flowchart LR
 <div align="center">
 <img height="165" src="https://github-readme-stats.vercel.app/api?username=parham101112131415&show_icons=true&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&icon_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
 <img height="165" src="https://github-readme-stats.vercel.app/api/top-langs/?username=parham101112131415&layout=compact&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
+<br/>
+<img src="https://streak-stats.demolab.com?user=parham101112131415&theme=radical&background=0b0b0f&ring=ee3a3a&fire=ee3a3a&currStreakLabel=ee3a3a&sideLabels=ffffff&currStreakNum=ffffff&sideNums=ffffff&dates=8a8a96&border=ee3a3a"/>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
 
-## 🛠️ Tech stack
+<img src="assets/h-stack.svg" width="100%" alt="Tech stack"/>
 
 <div align="center">
 <img src="https://skillicons.dev/icons?i=python,docker,telegram,githubactions,linux,git,github&theme=dark"/>
@@ -114,6 +128,8 @@ Configuration is 100% environment-driven (`BOT_TOKEN`, API keys, session strings
 cookie payloads and tunnel config are all supplied as variables at runtime).
 
 <div align="center">
+
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=17&duration=2200&pause=1200&color=FF6A3D&center=true&vCenter=true&width=600&lines=Thanks+for+stopping+by+%F0%9F%91%8B;Now+go+send+the+bot+a+link.+%F0%9F%91%91" alt="Thanks"/>
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:ee3a3a,55:7a0c0c,100:0b0b0f&height=140&section=footer&text=Built%20with%20obsession%20by%20Parham&fontSize=24&fontColor=ffffff&animation=fadeIn" width="100%"/>
 
