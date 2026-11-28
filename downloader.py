@@ -286,7 +286,7 @@ def _pick_format(fmt_code, is_audio, audio_idx=None):
     return "bestvideo+bestaudio/best"
 
 
-def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True):
+def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True, audio_quality=None):
     if is_instagram_url(url):
         base = ydl_base(cookiefile=INSTA_COOKIES)
         client_tries = [None]
@@ -408,9 +408,11 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             # android باید بدون کوکی بره؛ با کوکی فقط استوری‌بورد می‌ده
             opts.pop("cookiefile", None)
         if is_audio:
-            opts["postprocessors"] = [
-                {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
-            ]
+            _pp = {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
+            if audio_quality:
+                # بالای ۱۰ یعنی بیت‌ریت ثابت kbps (رفتار خود yt-dlp)
+                _pp["preferredquality"] = str(audio_quality)
+            opts["postprocessors"] = [_pp]
         else:
             opts["merge_output_format"] = "mp4"
         if sub_lang:
