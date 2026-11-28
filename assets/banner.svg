@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#ee3a3a" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#8b1010" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0b0b0f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff5a3c"/>
+      <stop offset="50%" stop-color="#ffffff">
+        <animate attributeName="offset" values="0.25;0.75;0.25" dur="5s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="100%" stop-color="#ee3a3a"/>
+      <animate attributeName="x1" values="0%;-40%;0%" dur="6s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="100%;140%;100%" dur="6s" repeatCount="indefinite"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ee3a3a" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ee3a3a"/>
+      <stop offset="100%" stop-color="#ee3a3a" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1000" height="300" fill="#0b0b0f"/>
+  <ellipse cx="500" cy="140" rx="470" ry="170" fill="url(#glow)">
+    <animate attributeName="opacity" values="0.65;1;0.65" dur="4s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- rising embers -->
+  <g fill="#ff6a3d">
+    <circle r="3.5" cx="90"><animate attributeName="cy" values="315;-15" dur="8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="8s" repeatCount="indefinite"/></circle>
+    <circle r="2.5" cx="180"><animate attributeName="cy" values="315;-15" dur="11s" begin="-3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0.9;0" dur="11s" begin="-3s" repeatCount="indefinite"/></circle>
+    <circle r="4" cx="265"><animate attributeName="cy" values="315;-15" dur="9s" begin="-5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="9s" begin="-5s" repeatCount="indefinite"/></circle>
+    <circle r="2" cx="350"><animate attributeName="cy" values="315;-15" dur="7s" begin="-1s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0.8;0" dur="7s" begin="-1s" repeatCount="indefinite"/></circle>
+    <circle r="3" cx="430"><animate attributeName="cy" values="315;-15" dur="12s" begin="-7s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="12s" begin="-7s" repeatCount="indefinite"/></circle>
+    <circle r="2.5" cx="520"><animate attributeName="cy" values="315;-15" dur="8.5s" begin="-2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0.9;0" dur="8.5s" begin="-2s" repeatCount="indefinite"/></circle>
+    <circle r="4" cx="610"><animate attributeName="cy" values="315;-15" dur="10s" begin="-4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="10s" begin="-4s" repeatCount="indefinite"/></circle>
+    <circle r="2" cx="690"><animate attributeName="cy" values="315;-15" dur="7.5s" begin="-6s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0.8;0" dur="7.5s" begin="-6s" repeatCount="indefinite"/></circle>
+    <circle r="3.5" cx="775"><animate attributeName="cy" values="315;-15" dur="9.5s" begin="-8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="9.5s" begin="-8s" repeatCount="indefinite"/></circle>
+    <circle r="2.5" cx="855"><animate attributeName="cy" values="315;-15" dur="11.5s" begin="-1.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;0.9;0" dur="11.5s" begin="-1.5s" repeatCount="indefinite"/></circle>
+    <circle r="3" cx="935"><animate attributeName="cy" values="315;-15" dur="8.8s" begin="-4.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="8.8s" begin="-4.5s" repeatCount="indefinite"/></circle>
+  </g>
+
+  <!-- scanning light -->
+  <rect x="0" y="-4" width="1000" height="3" fill="url(#barGrad)" opacity="0.7">
+    <animate attributeName="y" values="-4;300;-4" dur="7s" repeatCount="indefinite"/>
+  </rect>
+
+  <!-- crown -->
+  <text x="500" y="96" font-size="62" text-anchor="middle">
+    👑
+    <animateTransform attributeName="transform" type="translate" values="0 0;0 -8;0 0" dur="3s" repeatCount="indefinite"/>
+  </text>
+
+  <text x="500" y="182" font-family="'Segoe UI', Arial, sans-serif" font-size="63" font-weight="900" letter-spacing="5" text-anchor="middle" fill="url(#titleGrad)">KING DOWNLOADER</text>
+
+  <text x="500" y="226" font-family="'Segoe UI', Arial, sans-serif" font-size="21" font-weight="600" letter-spacing="7" text-anchor="middle" fill="#ffb3ab">TELEGRAM MEDIA BOT — NO LIMITS</text>
+
+  <g font-family="'Segoe UI', Arial, sans-serif" font-size="16" font-weight="700" fill="#ffffff">
+    <rect x="238" y="246" width="150" height="30" rx="15" fill="#ee3a3a"/>
+    <text x="313" y="266" text-anchor="middle">2 GB SENDS</text>
+    <rect x="404" y="246" width="180" height="30" rx="15" fill="#1c1c22" stroke="#ee3a3a"/>
+    <text x="494" y="266" text-anchor="middle">SONG ID + LYRICS</text>
+    <rect x="600" y="246" width="162" height="30" rx="15" fill="#ee3a3a"/>
+    <text x="681" y="266" text-anchor="middle">MOVIE FINDER</text>
+    <animate attributeName="opacity" values="1;0.55;1" dur="2.4s" repeatCount="indefinite"/>
+  </g>
+
+  <rect x="1" y="1" width="998" height="298" fill="none" stroke="#ee3a3a" stroke-width="2" stroke-dasharray="14 8">
+    <animate attributeName="stroke-dashoffset" values="0;-220" dur="9s" repeatCount="indefinite"/>
+  </rect>
+</svg>
