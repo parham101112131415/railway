@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300">
+  <rect width="1000" height="300" rx="14" fill="#0d1117"/>
+  <rect width="1000" height="42" rx="14" fill="#161b22"/>
+  <circle cx="26" cy="21" r="7" fill="#ee3a3a"/>
+  <circle cx="52" cy="21" r="7" fill="#f2c94c"/>
+  <circle cx="78" cy="21" r="7" fill="#2ea043"/>
+  <text x="500" y="28" font-family="Consolas, monospace" font-size="16" fill="#8a8a96" text-anchor="middle">king-downloader — live session</text>
+  <text x="28" y="86" font-family="Consolas, monospace" font-size="19" fill="#8a8a96" opacity="0">$ telegram: new link received
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="0.0s" repeatCount="indefinite"/>
+  </text><text x="28" y="116" font-family="Consolas, monospace" font-size="19" fill="#ffffff" opacity="0">▸ resolving… youtube / instagram / tiktok
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="0.8s" repeatCount="indefinite"/>
+  </text><text x="28" y="146" font-family="Consolas, monospace" font-size="19" fill="#ffb3ab" opacity="0">▸ genesis fast lane: HIT — file_id reused
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="1.6s" repeatCount="indefinite"/>
+  </text><text x="28" y="176" font-family="Consolas, monospace" font-size="19" fill="#ffffff" opacity="0">▸ best encode picked: 720p • 1.42 GB • by bitrate
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="2.4s" repeatCount="indefinite"/>
+  </text><text x="28" y="206" font-family="Consolas, monospace" font-size="19" fill="#ffffff" opacity="0">▸ local Bot API: uploading by file path…
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="3.2s" repeatCount="indefinite"/>
+  </text><text x="28" y="236" font-family="Consolas, monospace" font-size="19" fill="#2ea043" opacity="0">✓ delivered in ONE message — 0.4s
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.92;1" dur="9s" begin="4.0s" repeatCount="indefinite"/>
+  </text>
+  <rect x="28" y="262" width="13" height="22" fill="#ee3a3a">
+    <animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/>
+  </rect>
+  <rect x="1" y="1" width="998" height="298" rx="14" fill="none" stroke="#ee3a3a" stroke-width="1.5" opacity="0.6"/>
+</svg>
