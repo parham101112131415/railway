@@ -5676,7 +5676,7 @@ def _yt_innertube_search(q, count=10):
     try:
         import requests as _rq
         r = _rq.post(
-            "https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false",
+            "https://www.youtube.com/youtubei/v1/search?key=" + cfg.YOUTUBE_SEARCH_API_KEY + "&prettyPrint=false",
             json={"context": {"client": {"clientName": "WEB", "clientVersion": "2.20240111.09.00"}},
                   "query": q},
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
