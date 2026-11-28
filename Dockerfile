@@ -18,6 +18,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY botapi-bin/telegram-bot-api /usr/local/bin/telegram-bot-api
 RUN chmod +x /usr/local/bin/telegram-bot-api
 
+# کلاینت Xray — تونل خروجی دانلودر (اینستا/تیک‌تاک از آی‌پی پنل رد می‌شن
+# تا ریت‌لیمیت آی‌پی دیتاسنتر ریلوی رو نخورن؛ کانفیگ: xray-client.json)
+RUN curl -fsSL -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/download/v25.9.11/Xray-linux-64.zip \
+    && unzip -o /tmp/xray.zip xray -d /usr/local/bin/ \
+    && chmod +x /usr/local/bin/xray \
+    && rm /tmp/xray.zip
+
 # جاوااسکریپت‌ رانتایم (deno) — یوتیوب این اواخر خیلی وقت‌ها بدون حل یه
 # چالش JS هیچ فرمتی برنمی‌گردونه (همون ارور «Requested format is not
 # available» با همه‌ی کلاینت‌ها). yt-dlp خودش اگه deno رو تو PATH ببینه
