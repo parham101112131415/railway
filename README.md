@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0b0b0f,45:7a0c0c,100:ee3a3a&height=230&section=header&text=%F0%9F%91%91%20KING%20DOWNLOADER&fontSize=54&fontColor=ffffff&fontAlignY=38&desc=Telegram%27s%20most%20overbuilt%20media%20bot&descAlignY=58&descSize=18&animation=fadeIn" width="100%"/>
+<img src="assets/banner.svg" width="100%" alt="King Downloader"/>
 
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=21&duration=2600&pause=900&color=EE3A3A&center=true&vCenter=true&width=760&lines=YouTube+%E2%80%A2+Instagram+%E2%80%A2+TikTok+%E2%80%A2+Spotify;Files+up+to+2+GB+%E2%80%94+sent+in+ONE+message;Instant+song+identification+%F0%9F%8E%B5;Full+song+dossier+%2B+synced+lyrics;Movie+finder+from+a+single+reel+%F0%9F%8E%AC;Zero+ads.+Zero+limits.+Just+send+the+link." alt="Typing SVG"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=21&duration=2400&pause=800&color=EE3A3A&center=true&vCenter=true&width=780&lines=YouTube+%E2%80%A2+Instagram+%E2%80%A2+TikTok+%E2%80%A2+Spotify;Files+up+to+2+GB+%E2%80%94+sent+in+ONE+message+%F0%9F%93%A6;Reel+in+%E2%86%92+song+identified+in+seconds+%F0%9F%8E%B5;Full+dossier+%2B+synced+lyrics+%F0%9F%8E%A4;One+reel+%E2%86%92+the+whole+movie+found+%F0%9F%8E%AC;No+ads.+No+limits.+No+mercy.+%F0%9F%91%91" alt="Typing SVG"/>
 
 <br/>
 
@@ -20,7 +20,17 @@
 
 </div>
 
----
+<img src="assets/divider.svg" width="100%"/>
+
+## 🎬 See it in action
+
+<div align="center">
+<img src="assets/demo.gif" width="760" alt="Live demo: link in, 1.42 GB file out — in one message"/>
+<br/>
+<i>That progress bar is real. That 1.42 GB arrived in a <b>single</b> Telegram message.</i>
+</div>
+
+<img src="assets/divider.svg" width="100%"/>
 
 ## ⚡ What is this?
 
@@ -30,7 +40,7 @@ is **2 GB**. No sketchy websites, no ads, no "click here and wait 30 seconds" no
 
 > 🎯 One link in → one perfect file out.
 
----
+<img src="assets/divider.svg" width="100%"/>
 
 ## 🔥 Features
 
@@ -51,7 +61,7 @@ is **2 GB**. No sketchy websites, no ads, no "click here and wait 30 seconds" no
 | 🛡️ **Access control panel** | Per-user permission toggles — 16 granular permissions, owner-managed |
 | 🚀 **Genesis fast lane** | Instant delivery for cached/known media — no waiting on re-downloads |
 
----
+<img src="assets/divider.svg" width="100%"/>
 
 ## 🏗️ Architecture
 
@@ -67,7 +77,16 @@ flowchart LR
     B --> DB[("🗄️ File cache<br/>file_id reuse")]
 ```
 
----
+<img src="assets/divider.svg" width="100%"/>
+
+## 📊 The forge behind the crown
+
+<div align="center">
+<img height="165" src="https://github-readme-stats.vercel.app/api?username=parham101112131415&show_icons=true&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&icon_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
+<img height="165" src="https://github-readme-stats.vercel.app/api/top-langs/?username=parham101112131415&layout=compact&theme=radical&bg_color=0b0b0f&title_color=ee3a3a&text_color=ffffff&border_color=ee3a3a"/>
+</div>
+
+<img src="assets/divider.svg" width="100%"/>
 
 ## 🛠️ Tech stack
 
@@ -82,7 +101,7 @@ flowchart LR
 - **Docker** image built by GitHub Actions → GHCR → **Railway**
 - All secrets are injected via **environment variables** — nothing sensitive lives in this repo 🔐
 
----
+<img src="assets/divider.svg" width="100%"/>
 
 ## 🚀 Deployment
 
@@ -93,8 +112,6 @@ ghcr.io/parham101112131415/railway:latest
 
 Configuration is 100% environment-driven (`BOT_TOKEN`, API keys, session strings,
 cookie payloads and tunnel config are all supplied as variables at runtime).
-
----
 
 <div align="center">
 
