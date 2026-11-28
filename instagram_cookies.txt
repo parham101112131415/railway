@@ -1,14 +1,13 @@
 # Netscape HTTP Cookie File
-# https://curl.se/docs/http-cookies.html
+# https://curl.haxx.se/rfc/cookie_spec.html
+# This is a generated file! Do not edit.
 
-.instagram.com	TRUE	/	TRUE	1823719635	csrftoken	ucE44doD8Tap-oOj-uNV7O
-#HttpOnly_.instagram.com	TRUE	/	TRUE	1823719519	datr	X2ikajXwCnRfHNe9jDIHb-G9
-.instagram.com	TRUE	/	TRUE	1789764401	dpr	2.824204444885254
-.instagram.com	TRUE	/	TRUE	1796935635	ds_user_id	61763187411
-#HttpOnly_.instagram.com	TRUE	/	TRUE	1820695519	ig_did	9325FD6E-73A7-46DE-8A3A-EBF999F4FCD0
-.instagram.com	TRUE	/	TRUE	1823719543	mid	aqRoXwABAAHT5qsI8QMsxNSG402a
-#HttpOnly_.instagram.com	TRUE	/	TRUE	1823719521	ps_l	1
-#HttpOnly_.instagram.com	TRUE	/	TRUE	1823719521	ps_n	1
-#HttpOnly_.instagram.com	TRUE	/	TRUE	0	rur	NHA%2C17841461782340398%2C1790369261%3A01ff5bee3de4e3322315e4a65bdbc731aff906ec1370e3ab5aa81e53c80bbf33282ac53f
-#HttpOnly_.instagram.com	TRUE	/	TRUE	1820695576	sessionid	61763187411%3ALeqatXNUig2Lyh%3A4%3AAYktceo_nAc7xnk1dn4ClRtawG-mE5QzTKrBJ08cMQ
-.instagram.com	TRUE	/	TRUE	1789764462	wd	383x705
+.instagram.com	TRUE	/	TRUE	1827431812	ig_did	B82C7332-4EF3-4934-8C68-208DCCBBD85C
+.instagram.com	TRUE	/	TRUE	1830455813	datr	BTILaxv0zWz3IJwj7ymoMnab
+.instagram.com	TRUE	/	TRUE	1796501054	dpr	2.6312501430511475
+.instagram.com	TRUE	/	TRUE	1830455827	mid	awsyBQABAAFmhP0AFr14InDz8rYD
+.instagram.com	TRUE	/	TRUE	1830456254	csrftoken	ezKO4P23GmFsqKyI1NjiLO2oK0EDYtmO
+.instagram.com	TRUE	/	TRUE	1803672254	ds_user_id	11734409473
+.instagram.com	TRUE	/	TRUE	1827432219	sessionid	11734409473%3Aa39VmxQLj4UMpC%3A19%3AAYlcSGdg-Zu1ZRsMF-KmYO0Pc7Uv15G_PCYEM2-aow
+.instagram.com	TRUE	/	TRUE	1796501054	wd	411x772
+.instagram.com	TRUE	/	TRUE	0	rur	NCG%2C17841411564216801%2C1797105863%3A01ffe5d440097b1b3c4d8dd8d371d1560f42e0464f5e33af778f715182d533d227ba94b2
