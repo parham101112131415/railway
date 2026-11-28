@@ -373,6 +373,12 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
                 "format": fmt,
             }
         )
+        if not is_audio:
+            # مرتب‌سازی yt-dlp رو از «کدک مدرن‌تر» به «پُربیت‌ریت‌ترین/چاق‌ترین
+            # انکود» برمی‌گردونیم؛ پیش‌فرض خودش VP9/AV1 کم‌حجم رو به AVC
+            # پُربیت‌ریت ترجیح می‌ده و خروجی سبک‌تر از دانلودرهای بزرگ
+            # می‌شد (۱۶۰MB در برابر ۲۰۰MB). (گزارش پرهام ۲۰۲۶-۱۱-۲۸)
+            opts["format_sort"] = ["br", "size", "res", "fps"]
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
         if clients == ["android"]:
