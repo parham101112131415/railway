@@ -119,11 +119,9 @@ flowchart LR
 <br/>
 <img src="https://streak-stats.demolab.com?user=parham101112131415&theme=radical&background=0b0b0f&ring=ee3a3a&fire=ee3a3a&currStreakLabel=ee3a3a&sideLabels=ffffff&currStreakNum=ffffff&sideNums=ffffff&dates=8a8a96&border=ee3a3a"/>
 <br/>
-<img src="https://github-readme-activity-graph.vercel.app/graph?username=parham101112131415&bg_color=0b0b0f&color=ffb3ab&line=ee3a3a&point=ffffff&area=true&area_color=ee3a3a&hide_border=true&title_color=ee3a3a" width="92%"/>
+<img src="assets/forge.svg" width="100%" alt="Weekly contributions chart"/>
 <br/>
-<img src="https://github-profile-trophy.vercel.app/?username=parham101112131415&theme=radical&no-frame=true&column=6&margin-w=8&title=Commit,Repository,Star,Follower,Issue,PullRequest"/>
-<br/>
-<img src="https://raw.githubusercontent.com/parham101112131415/railway/output/github-contribution-grid-snake-dark.svg" width="92%" alt="The snake eats the contribution graph"/>
+<img src="assets/snake.gif" width="100%" alt="The contribution serpent devours the graph"/>
 </div>
 
 <img src="assets/divider.svg" width="100%"/>
