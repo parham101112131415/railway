@@ -38,7 +38,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-action.svg" width="100%" alt="ببینش توی عمل"/>
+<img src="assets/h-fa-action.svg" width="100%" alt="دموی زنده"/>
 
 <div align="center">
 <img src="assets/demo.gif" width="760" alt="دموی زنده: لینک می‌دی، فایل ۱.۴۲ گیگی می‌گیری — توی یه پیام"/>
@@ -48,7 +48,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-song.svg" width="100%" alt="شناسایی آهنگ — زنده"/>
+<img src="assets/h-fa-song.svg" width="100%" alt="آهنگ‌یاب"/>
 
 <div align="center">
 <img src="assets/eq.svg" width="100%" alt="در حال شناسایی"/>
@@ -60,7 +60,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-movie.svg" width="100%" alt="فیلم‌یاب — زنده"/>
+<img src="assets/h-fa-movie.svg" width="100%" alt="فیلم‌یاب"/>
 
 <div align="center">
 <img src="assets/movie.gif" width="760" alt="دموی فیلم‌یاب: فریم‌های ریلز اسکن می‌شن و کارت کامل فیلم تحویل داده می‌شه"/>
@@ -70,7 +70,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-what.svg" width="100%" alt="این چیه؟"/>
+<img src="assets/h-fa-what.svg" width="100%" alt="معرفی"/>
 
 **کینگ دانلودر** یه بات خصوصی و تمام‌قدرت دانلود مدیاست برای تلگرام. لینک رو براش بفرست — خودش بهترین کیفیت موجود رو پیدا می‌کنه، دانلود می‌کنه و **داخل خود تلگرام** برات می‌فرسته؛ حتی وقتی فایل **۲ گیگابایت** باشه. نه سایت‌های مشکوک، نه تبلیغ، نه «اینجا کلیک کن ۳۰ ثانیه صبر کن».
 
@@ -99,7 +99,7 @@
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-arch.svg" width="100%" alt="معماری سیستم"/>
+<img src="assets/h-fa-arch.svg" width="100%" alt="زیر کاپوت"/>
 
 ```mermaid
 flowchart LR
@@ -119,7 +119,7 @@ flowchart LR
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-forge.svg" width="100%" alt="آهنگریِ پشت تاج"/>
+<img src="assets/h-fa-forge.svg" width="100%" alt="آمار و ارقام"/>
 
 <div align="center">
 <img src="assets/repo-stats.svg" width="100%"/>
@@ -130,7 +130,7 @@ flowchart LR
 
 <img src="assets/divider.svg" width="100%"/>
 
-<img src="assets/h-fa-stack.svg" width="100%" alt="تکنولوژی‌ها"/>
+<img src="assets/h-fa-stack.svg" width="100%" alt="استک و ابزارها"/>
 
 <div align="center">
 <img src="https://skillicons.dev/icons?i=python,docker,telegram,githubactions,linux,git,github&theme=dark"/>
