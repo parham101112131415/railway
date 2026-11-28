@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="90" viewBox="0 0 1000 90">
+  <rect width="1000" height="90" fill="#0b0b0f"/>
+  <circle cx="930" cy="20" r="11" fill="#f2c94c" opacity="0.9">
+    <animate attributeName="opacity" values="0.9;0.5;0.9" dur="3s" repeatCount="indefinite"/>
+  </circle>
+  <g font-size="34">
+    <text x="0" y="0">🦇
+      <animateMotion dur="11s" repeatCount="indefinite" path="M -40 62 C 180 18, 340 78, 520 40 S 880 22, 1060 55"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="11s" repeatCount="indefinite"/>
+    </text>
+  </g>
+  <g fill="#ee3a3a">
+    <circle r="2.5" cx="0" cy="0" opacity="0.5"><animateMotion dur="11s" begin="-0.35s" repeatCount="indefinite" path="M -40 62 C 180 18, 340 78, 520 40 S 880 22, 1060 55"/></circle>
+    <circle r="2" cx="0" cy="0" opacity="0.35"><animateMotion dur="11s" begin="-0.7s" repeatCount="indefinite" path="M -40 62 C 180 18, 340 78, 520 40 S 880 22, 1060 55"/></circle>
+    <circle r="1.5" cx="0" cy="0" opacity="0.22"><animateMotion dur="11s" begin="-1.05s" repeatCount="indefinite" path="M -40 62 C 180 18, 340 78, 520 40 S 880 22, 1060 55"/></circle>
+  </g>
+</svg>
