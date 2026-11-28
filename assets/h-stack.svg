@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="86" viewBox="0 0 1000 86">
+  <defs>
+    <linearGradient id="tg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff5a3c"/>
+      <stop offset="50%" stop-color="#ffffff">
+        <animate attributeName="offset" values="0.2;0.8;0.2" dur="4s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="100%" stop-color="#ee3a3a"/>
+      <animate attributeName="x1" values="0%;-35%;0%" dur="5s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="100%;135%;100%" dur="5s" repeatCount="indefinite"/>
+    </linearGradient>
+  </defs>
+  <rect width="1000" height="86" fill="#0b0b0f"/>
+  <rect x="0" y="80" width="1000" height="3" fill="#ee3a3a" opacity="0.85"/>
+  <circle cx="46" cy="42" r="11" fill="#ee3a3a">
+    <animate attributeName="r" values="11;15;11" dur="1.8s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0.45;1" dur="1.8s" repeatCount="indefinite"/>
+  </circle>
+  <text x="76" y="56" font-family="'Segoe UI', Arial, sans-serif" font-size="37" font-weight="900" letter-spacing="3" fill="url(#tg)">TECH STACK</text>
+  <text x="985" y="56" font-size="34" text-anchor="end">🛠️</text>
+</svg>
