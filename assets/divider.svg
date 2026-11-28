@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="26" viewBox="0 0 1000 26">
+  <defs>
+    <linearGradient id="sweep" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ee3a3a" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ee3a3a"/>
+      <stop offset="100%" stop-color="#ee3a3a" stop-opacity="0"/>
+      <animate attributeName="x1" values="-100%;0%;-100%" dur="5s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="0%;100%;0%" dur="5s" repeatCount="indefinite"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="11" width="1000" height="3" fill="#2a2a33"/>
+  <rect x="0" y="11" width="1000" height="3" fill="url(#sweep)"/>
+  <circle cx="500" cy="12.5" r="6" fill="#ee3a3a">
+    <animate attributeName="r" values="6;8.5;6" dur="2s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0.6;1" dur="2s" repeatCount="indefinite"/>
+  </circle>
+</svg>
