@@ -236,6 +236,7 @@ class _UploadProgressFile:
 
 # وضعيت مكالمه هر كاربر: {chat_id: {"step":..., "inf":..., "job":...}}
 SESS = {}
+_PENDING_HQ = {}  # انتخاب کیفیت آهنگ: key -> Future که هندلر دکمه کاملش می‌کنه
 # ايونت‌هاي لغو دانلود: {cancel_id: asyncio.Event}
 CANCEL_EVENTS = {}
 # توقف موقت صف دانلود
@@ -7170,6 +7171,39 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         q_hdr = f"📋 {queue_info['idx']}/{queue_info['total']}\n"
     prog_msg = await ctx.bot.send_message(chat_id, f"{q_hdr}⬇️ 0.0%", reply_markup=kb)
 
+    # انتخاب کیفیت صدا — مثل اسپاتیفای، برای همه‌ی مسیرهای دانلود آهنگ:
+    # کیفیت ذخیره‌شده بی‌سروصدا اعمال می‌شه؛ صف/بچ سؤال نمی‌پرسه؛ وگرنه
+    # قبل از شروع دانلود از خود کاربر می‌پرسه (128/192/320).
+    if job.get("is_audio") and not job.get("audio_quality"):
+        _uid = update.effective_user.id if update.effective_user else None
+        _saved_q = None
+        try:
+            _saved_q = _music.get_user_quality(_uid) if _uid else None
+        except Exception:
+            _saved_q = None
+        if _saved_q:
+            job["audio_quality"] = _saved_q
+        elif queue_info is not None or (SESS.get(chat_id) or {}).get("mode") == "batch":
+            job["audio_quality"] = _music.DEFAULT_QUALITY
+        else:
+            import uuid as _uuid
+            _hk = _uuid.uuid4().hex[:8]
+            _fut = asyncio.get_event_loop().create_future()
+            _PENDING_HQ[_hk] = _fut
+            try:
+                await prog_msg.edit_text(
+                    "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
+                    reply_markup=_music.quality_keyboard("hq", _hk))
+                job["audio_quality"] = await asyncio.wait_for(_fut, timeout=300)
+            except Exception:
+                job["audio_quality"] = _music.DEFAULT_QUALITY
+            finally:
+                _PENDING_HQ.pop(_hk, None)
+            try:
+                await prog_msg.edit_text(f"{q_hdr}⬇️ 0.0%", reply_markup=kb)
+            except Exception:
+                pass
+
     state = {"done": False, "downloaded": 0, "total": 0, "speed": 0, "eta": 0}
 
     def _eta_str(sec):
@@ -7582,6 +7616,13 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         pass
             except Exception as e:
                 print(f"[fullinfo] ناموفق: {e}", flush=True)
+            # کپشن حداقلی تضمینی: حتی اگه اطلاعات کامل پیدا نشد، اسم + کیفیت
+            # روی خود آهنگ باشه — مثل خروجی اسپاتیفای.
+            if not job.get("caption") and job.get("tag_title"):
+                _ca = job.get("tag_artist")
+                job["caption"] = (
+                    f"🎵 {(_ca + ' – ') if _ca else ''}{job['tag_title']}\n"
+                    f"🎧 کیفیت: {job.get('audio_quality') or _music.DEFAULT_QUALITY}kbps")
             try:
                 save_found_song({
                     "title": job.get("tag_title"),
@@ -8523,6 +8564,17 @@ async def button(update, ctx):
             effective_chat = type("C", (), {"id": chat_id})()
             message = _FakeMsg()
         await start_single(_FakeUpdate(), ctx, url)
+        return
+
+    # انتخاب کیفیت آهنگ وسط دانلود (فیوچرِ run_single_job رو کامل می‌کنه)
+    if data.startswith("hq:"):
+        _, _qual, _hk = data.split(":", 2)
+        _fut = _PENDING_HQ.get(_hk)
+        if _fut is not None and not _fut.done():
+            _fut.set_result(_qual)
+            await q.answer(f"🎧 {_qual}kbps")
+        else:
+            await q.answer("منقضی شده", show_alert=True)
         return
 
     if not s:
