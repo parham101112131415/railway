@@ -47,5 +47,24 @@ else
     echo "[start] حالت عادی (API ابری تلگرام — سقف ۵۰ مگ)"
 fi
 
+# تونل خروجی Xray برای دانلودر (فقط اینستا/تیک‌تاک ازش رد می‌شن — توی
+# downloader.py اسکوپ شده). خرابی تونل نباید بات رو نگه داره: بدون پروکسی
+# ادامه می‌ده.
+if [ -f /app/xray-client.json ] && command -v xray >/dev/null 2>&1; then
+    echo "[start] راه‌اندازی تونل Xray روی 127.0.0.1:10810 ..."
+    xray run -c /app/xray-client.json >>/tmp/xray.log 2>&1 &
+    for i in $(seq 1 15); do
+        if (echo > /dev/tcp/127.0.0.1/10810) 2>/dev/null; then
+            export DL_PROXY="socks5://127.0.0.1:10810"
+            echo "[start] تونل Xray بالا اومد ✅ (DL_PROXY ست شد)"
+            break
+        fi
+        if [ "$i" = "15" ]; then
+            echo "[start] تونل Xray بالا نیومد — بات بدون پروکسی ادامه می‌ده (لاگ: /tmp/xray.log)"
+        fi
+        sleep 1
+    done
+fi
+
 echo "[start] اجرای بریج‌بات ..."
 exec python bridge_bot.py
