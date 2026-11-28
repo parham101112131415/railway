@@ -142,6 +142,12 @@ def is_reel_url(url):
 def info(url, playlist=False):
     if is_instagram_url(url):
         opts = ydl_base(cookiefile=INSTA_COOKIES)
+        # اینستا از آی‌پی دیتاسنتر زود ۴۲۹ می‌ده؛ retries=30 و تلاش‌های پشت‌سرهم
+        # هم rate limit رو بدتر می‌کنه هم کاربر رو دقیقه‌ها معطل — سریع خطا بده.
+        opts["socket_timeout"] = 20
+        opts["retries"] = 2
+        opts["fragment_retries"] = 2
+        opts["retry_sleep"] = 2
     elif is_tiktok_url(url):
         # کوکی یوتیوب به درد تیک‌تاک نمی‌خوره
         opts = ydl_base(use_cookies=False)
@@ -166,7 +172,8 @@ def info(url, playlist=False):
         tries.append(_a)
 
     last_err = None
-    for attempt in range(5):
+    _max_att = 2 if is_instagram_url(url) else 5
+    for attempt in range(_max_att):
         o = tries[attempt] if attempt < len(tries) else tries[-1]
         try:
             with yt_dlp.YoutubeDL(o) as ydl:
@@ -185,7 +192,7 @@ def info(url, playlist=False):
                 o.pop("cookiefile", None)
                 print("[downloader] کوکی کهنه اینستا — بدون کوکی ادامه", flush=True)
                 continue
-            if attempt < 4:
+            if attempt < _max_att - 1:
                 time.sleep(4 + attempt * 4)
                 continue
             raise
