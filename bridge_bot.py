@@ -4398,6 +4398,15 @@ async def deliver_share(update, ctx, share_id, password=None):
             try:
                 _full = await _fetch_full_info_retry(_t, _a, None)
                 if _full:
+                    try:
+                        await ctx.bot.edit_message_caption(
+                            chat_id=chat_id,
+                            message_id=sent_msg.message_id,
+                            caption=_music.build_caption(
+                                _full, _music.DEFAULT_QUALITY),
+                            reply_markup=song_markup)
+                    except Exception as e:
+                        print(f"[share] ویرایش کپشن ناموفق: {e}", flush=True)
                     _fm = []
                     try:
                         if path and os.path.exists(path):
@@ -7152,6 +7161,15 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 if _full:
                     job["full_info"] = _full
                     try:
+                        await ctx.bot.edit_message_caption(
+                            chat_id=chat_id,
+                            message_id=sent_msg.message_id,
+                            caption=_music.build_caption(
+                                _full,
+                                job.get("audio_quality") or _music.DEFAULT_QUALITY))
+                    except Exception as e:
+                        print(f"[fastlane] ویرایش کپشن ناموفق: {e}", flush=True)
+                    try:
                         _fm = []
                         if _fid_ent.get("duration"):
                             _fm.append(_music.fmt_duration(int(_fid_ent["duration"])))
@@ -7607,8 +7625,10 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     job["full_info"] = _full
                     await asyncio.to_thread(_music.apply_full_tags, path, _full)
                     # کپشن کامل روی خود آهنگ — دقیقاً مثل خروجی اسپاتیفای
+                    # (همیشه بازنویسی کن: جاب از اول یه کپشن حداقلی «🎵 خواننده — آهنگ»
+                    # داره و شرط «اگه کپشن خالی بود» جلوی ساخته‌شدن کپشن کامل رو می‌گرفت)
                     try:
-                        if not job.get("caption") and _full.get("artist") and _full.get("title"):
+                        if _full.get("artist") and _full.get("title"):
                             job["caption"] = _music.build_caption(
                                 _full,
                                 job.get("audio_quality") or _music.DEFAULT_QUALITY)
@@ -7618,7 +7638,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 print(f"[fullinfo] ناموفق: {e}", flush=True)
             # کپشن حداقلی تضمینی: حتی اگه اطلاعات کامل پیدا نشد، اسم + کیفیت
             # روی خود آهنگ باشه — مثل خروجی اسپاتیفای.
-            if not job.get("caption") and job.get("tag_title"):
+            if job.get("tag_title") and "🎧" not in (job.get("caption") or ""):
                 _ca = job.get("tag_artist")
                 job["caption"] = (
                     f"🎵 {(_ca + ' – ') if _ca else ''}{job['tag_title']}\n"
