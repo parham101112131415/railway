@@ -819,6 +819,41 @@ def _translit(s):
     return "".join(out)
 
 
+_FA_MAP = {
+    "ا": "a", "آ": "a", "ب": "b", "پ": "p", "ت": "t", "ث": "s", "ج": "j",
+    "چ": "ch", "ح": "h", "خ": "kh", "د": "d", "ذ": "z", "ر": "r", "ز": "z",
+    "ژ": "zh", "س": "s", "ش": "sh", "ص": "s", "ض": "z", "ط": "t", "ظ": "z",
+    "ع": "a", "غ": "gh", "ف": "f", "ق": "q", "ک": "k", "گ": "g", "ل": "l",
+    "م": "m", "ن": "n", "و": "v", "ه": "h", "ی": "y", "ئ": "y", "ؤ": "o",
+    "ة": "h", "": "", "‌": " ",
+}
+
+
+def _translit_fa_title(s):
+    """Persian title → rough Latin search form. Persian script drops short
+    vowels, so words like «من» come out vowel-less ("mn") and poison the
+    search — drop tokens that end up with no vowel. The result is only a
+    SEARCH form (e.g. «ای یار من» → "ey yar"), never shown to the user;
+    catalogs like iTunes index these songs with a Latin title under the
+    Persian-script artist name, so a mixed query finds them."""
+    if not s:
+        return ""
+    words = []
+    for w in _norm_txt(s).split():
+        w2 = w.replace("ای", "ey").replace("او", "ou").replace("‌", "")
+        buf = ""
+        for i, ch in enumerate(w2):
+            if ch == "ه" and i == len(w2) - 1:
+                buf += "eh"
+            elif ch == "و" and i > 0:
+                buf += "o"
+            else:
+                buf += _FA_MAP.get(ch, ch)
+        if buf and any(v in buf for v in "aeiou"):
+            words.append(buf)
+    return " ".join(words)
+
+
 def fetch_full_info(title, artist, base=None, want_dur=None):
     """Cross-source full metadata for a song. Merges into a copy of base.
 
@@ -843,6 +878,15 @@ def fetch_full_info(title, artist, base=None, want_dur=None):
         if (_tt, _aa) != (t, a):
             _merge_full(info, _deezer_full(_tt, _aa, want_dur, album=info.get("album")))
             _merge_full(info, _itunes_full(_tt, _aa, want_dur, album=info.get("album")))
+    if not info.get("isrc") and not info.get("album"):
+        # خط فارسی/عربی: کاتالوگ‌ها این آهنگ‌ها رو با عنوان لاتین زیر اسم
+        # فارسی خواننده نگه می‌دارن — عنوان رو لاتین‌خوانی کن و با همون
+        # خواننده‌ی فارسی دوباره بگرد (مثلاً «ای یار من» از هایده).
+        if any("\u0600" <= ch <= "\u06FF" for ch in f"{t} {a}"):
+            _lt = _translit_fa_title(t)
+            if _lt and _lt != t:
+                _merge_full(info, _itunes_full(_lt, a, want_dur, album=info.get("album")))
+                _merge_full(info, _deezer_full(_lt, a, want_dur, album=info.get("album")))
     if info.get("isrc"):
         _merge_full(info, _mb_full(info["isrc"]))
     if not (info.get("writers") and info.get("first_release")
