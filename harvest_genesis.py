@@ -33,6 +33,11 @@ if os.path.exists(_env_file):
 for _k in ("API_ID", "API_HASH"):
     if os.environ.get(_k):
         ENV[_k] = os.environ[_k]
+# روی ریلوی همینا با اسم TELEGRAM_API_ID / TELEGRAM_API_HASH ست شدن
+if "API_ID" not in ENV and os.environ.get("TELEGRAM_API_ID"):
+    ENV["API_ID"] = os.environ["TELEGRAM_API_ID"]
+if "API_HASH" not in ENV and os.environ.get("TELEGRAM_API_HASH"):
+    ENV["API_HASH"] = os.environ["TELEGRAM_API_HASH"]
 
 SESSION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "genesis_harvest")
 GENESIS = "parham_test_1_bot"
