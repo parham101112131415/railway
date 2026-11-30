@@ -1,5 +1,6 @@
 python-telegram-bot>=21.0,<23.0
 yt-dlp[default]
+bgutil-ytdlp-pot-provider
 aiohttp
 curl_cffi
 mutagen
