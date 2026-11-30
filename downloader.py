@@ -49,6 +49,27 @@ def human_size(b):
     return f"{b:.1f}TB"
 
 
+def head_size(url, timeout=6):
+    """حجم دقیق فایل از هدر Content-Length لینک مستقیم، بدون دانلود.
+    None اگه سرور هدر نداد یا خطا شد. (برای حجم درست منوی کیفیت —
+    درخواست پرهام ۲۰۲۶-۱۱-۳۰: حجم واقعی، نه تخمینی از روی بیت‌ریت.)"""
+    if not url:
+        return None
+    try:
+        import requests
+        r = requests.head(
+            url, timeout=timeout, allow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        )
+        if r.status_code == 200:
+            cl = (r.headers.get("Content-Length") or "").strip()
+            if cl.isdigit() and int(cl) > 0:
+                return int(cl)
+    except Exception:
+        pass
+    return None
+
+
 def tunnel_up():
     if not PROXY:
         return False
