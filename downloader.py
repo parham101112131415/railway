@@ -255,6 +255,20 @@ def info(url, playlist=False):
                 _p["fragment_retries"] = 1
                 _p["socket_timeout"] = 20
                 probe_sets.append(_p)
+        # دور زدن SABR (لاگ زندهٔ ۲۰۲۶-۱۱-۳۰): اکانت پرهام روی آزمایش
+        # «SABR-only» یوتیوبه — فرمت‌های web/web_embedded بدون URL میان
+        # و yt-dlp ردشون می‌کنه، حتی با توکن PO سالم. طبق راهنمای خود
+        # yt-dlp، مسیر دور زدن SABR توی نسخهٔ پایدار این کلاینت‌هاست:
+        # tv_samsung و visionos (و ios_producer که تازه اضافه شده).
+        for _cl, _wc in ((["tv_samsung"], True), (["visionos"], False),
+                         (["ios_producer"], True)):
+            _p = ydl_base(cookiefile=None) if _wc else ydl_base(use_cookies=False)
+            _p.pop("proxy", None)
+            _p["extractor_args"] = {"youtube": {"player_client": _cl}, **POT_ARGS}
+            _p["retries"] = 1
+            _p["fragment_retries"] = 1
+            _p["socket_timeout"] = 20
+            probe_sets.append(_p)
         _pa = ydl_base(use_cookies=False)
         _pa.pop("proxy", None)
         _pa["extractor_args"] = {"youtube": {"player_client": ["android"]}, **POT_ARGS}
@@ -452,6 +466,12 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             # «720p» بی‌سروصدا همون فایل 160MBای 360p می‌شد، درحالی‌که منو
             # 1.6GB نشون می‌داد. (گزارش پرهام ۲۰۲۶-۱۱-۲۸)
             None,
+            # دور زدن SABR: فرمت‌های بالای منو ممکنه از tv_samsung یا
+            # visionos یا ios_producer اومده باشن — دانلود باید با همون
+            # کلاینت‌ها هم بتونه پیداشون کنه (۲۰۲۶-۱۱-۳۰).
+            ["tv_samsung"],
+            ["visionos"],
+            ["ios_producer"],
             # ios و android_vr تنها کلاینت‌هایی‌ان که فرمت‌های 2K/4K رو
             # بدون PO توکن می‌دن (گزارش پرهام ۲۰۲۶-۱۱-۳۰) — فرمت دقیقی که
             # کاربر از منو انتخاب کرده ممکنه فقط روی اینا پیدا بشه.
