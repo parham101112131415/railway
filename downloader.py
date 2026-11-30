@@ -208,29 +208,61 @@ def info(url, playlist=False):
     if not (is_instagram_url(url) or is_tiktok_url(url)) and not playlist:
         # مسیر ادغام فرمت‌ها (فقط یوتیوبِ تکی): هر ترکیبی که جواب بده،
         # فرمت‌های واقعی‌اش (نه استوری‌بورد) به لیست مشترک اضافه می‌شه و
-        # متادیتا از کامل‌ترین جواب میاد.
+        # متادیتا از کامل‌ترین جواب میاد. ios و android_vr هم با کوکی هم
+        # بی‌کوکی امتحان می‌شن — از آی‌پی دیتاسنتر رفتار یوتیوب با این دو
+        # حالت فرق می‌کنه. هر تلاش یه خط لاگ می‌ده که معلوم باشه هر
+        # کلاینت دقیقاً چی برگردونده (عیب‌یابی سقف 1080 — ۲۰۲۶-۱۱-۳۰).
+        probe_sets = [opts]
+        for _cl in (["ios"], ["android_vr"]):
+            for _wc in (True, False):
+                _p = ydl_base(cookiefile=None) if _wc else ydl_base(use_cookies=False)
+                _p.pop("proxy", None)
+                _p["extractor_args"] = {"youtube": {"player_client": _cl}}
+                _p["retries"] = 1
+                _p["fragment_retries"] = 1
+                _p["socket_timeout"] = 20
+                probe_sets.append(_p)
+        _pa = ydl_base(use_cookies=False)
+        _pa.pop("proxy", None)
+        _pa["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+        _pa["retries"] = 1
+        _pa["fragment_retries"] = 1
+        _pa["socket_timeout"] = 20
+        probe_sets.append(_pa)
+
         merged = {}
         best_inf = None
         best_count = -1
         maxh = 0
         succeeded = False
-        for _idx, o in enumerate(tries):
+        _t0 = time.time()
+        for _idx, o in enumerate(probe_sets):
             # android فقط نجاتِ آخره: اگه یه ترکیب دیگه حداقل 1080 داده،
             # android چیزی اضافه نمی‌کنه — ردش کن که منو معطل نشه.
-            if _idx == len(tries) - 1 and succeeded and maxh >= 1080:
+            if _idx == len(probe_sets) - 1 and succeeded and maxh >= 1080:
                 break
+            # بودجهٔ زمانی: صدا زننده (bridge) فقط ۴۰ ثانیه صبر می‌کنه؛
+            # بعد از ۳۰ ثانیه دیگه پروب تازه شروع نکن.
+            if _idx > 0 and time.time() - _t0 > 30:
+                print("[downloader] probe budget over — stop", flush=True)
+                break
+            _cl = (o.get("extractor_args", {}).get("youtube", {})
+                   .get("player_client") or ["default"])
+            _tag = "+".join(_cl) + ("/cookie" if "cookiefile" in o else "/nocookie")
             try:
                 with yt_dlp.YoutubeDL(o) as ydl:
                     inf = ydl.extract_info(url, download=False)
             except Exception as e:
                 last_err = e
+                print(f"[downloader] probe {_tag} FAILED: {type(e).__name__}: {str(e)[:110]}", flush=True)
                 continue
             if not inf:
+                print(f"[downloader] probe {_tag}: empty", flush=True)
                 continue
             _real = [f for f in (inf.get("formats") or [])
                      if not str(f.get("format_id", "")).startswith("sb")]
             if not _real:
-                print("[downloader] یه ترکیب فقط استوری‌بورد داد — رد شد", flush=True)
+                print(f"[downloader] probe {_tag}: storyboard only — skipped", flush=True)
                 continue
             succeeded = True
             for f in _real:
@@ -241,8 +273,10 @@ def info(url, playlist=False):
                 best_count = len(_real)
                 best_inf = inf
             maxh = max((f.get("height") or 0) for f in merged.values())
+            print(f"[downloader] probe {_tag}: formats={len(_real)} merged={len(merged)} maxh={maxh}", flush=True)
             if maxh >= 2160:
                 break
+        print(f"[downloader] info merged: formats={len(merged)} maxh={maxh}", flush=True)
         if best_inf is not None:
             best_inf = dict(best_inf)
             best_inf["formats"] = list(merged.values())
