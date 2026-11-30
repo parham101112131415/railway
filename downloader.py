@@ -49,22 +49,38 @@ def human_size(b):
     return f"{b:.1f}TB"
 
 
-def head_size(url, timeout=6):
-    """حجم دقیق فایل از هدر Content-Length لینک مستقیم، بدون دانلود.
-    None اگه سرور هدر نداد یا خطا شد. (برای حجم درست منوی کیفیت —
-    درخواست پرهام ۲۰۲۶-۱۱-۳۰: حجم واقعی، نه تخمینی از روی بیت‌ریت.)"""
+def head_size(url, timeout=8):
+    """حجم دقیق فایل بدون دانلودش: اول HEAD، اگه نشد (گوگل‌ویدیو به HEAD
+    ساده خیلی وقتا جواب نمی‌ده) یه GET تک‌بایتی با Range و خوندن حجم کل
+    از Content-Range. None اگه هیچ‌کدوم نشد. (برای حجم درست منوی
+    کیفیت — درخواست پرهام ۲۰۲۶-۱۱-۳۰: حجم واقعی، نه تخمینی.)"""
     if not url:
         return None
+    import requests
+    _ua = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
-        import requests
-        r = requests.head(
-            url, timeout=timeout, allow_redirects=True,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-        )
+        r = requests.head(url, timeout=timeout, allow_redirects=True, headers=_ua)
         if r.status_code == 200:
             cl = (r.headers.get("Content-Length") or "").strip()
             if cl.isdigit() and int(cl) > 0:
                 return int(cl)
+    except Exception:
+        pass
+    try:
+        r = requests.get(url, timeout=timeout, allow_redirects=True, stream=True,
+                         headers={**_ua, "Range": "bytes=0-0"})
+        try:
+            cr = (r.headers.get("Content-Range") or "").strip()
+            if "/" in cr:
+                total = cr.rsplit("/", 1)[-1].strip()
+                if total.isdigit() and int(total) > 0:
+                    return int(total)
+            if r.status_code == 200:
+                cl = (r.headers.get("Content-Length") or "").strip()
+                if cl.isdigit() and int(cl) > 0:
+                    return int(cl)
+        finally:
+            r.close()
     except Exception:
         pass
     return None
@@ -90,6 +106,15 @@ def tunnel_up():
         return False
 
 
+# توکن PO (Proof-of-Origin) از سرور bgutil محلی — start.sh بالا میاردش.
+# یوتیوب از آی‌پی دیتاسنتر بدون PO لیست فرمت رو نصفه می‌ده (لاگ زندهٔ
+# ۲۰۲۶-۱۱-۳۰: کمبو فقط ۷ فرمت تا سقف 1080 داد، ios/android_vr خالی یا
+# تک‌فرمت برگشتن). پلاگین bgutil-ytdlp-pot-provider موقع نیاز از این
+# آدرس توکن می‌گیره؛ اگه سرور پایین باشه yt-dlp هشدار می‌ده و بدون
+# توکن ادامه می‌ده.
+POT_ARGS = {"youtubepot-bgutilhttp": {"base_url": ["http://127.0.0.1:4416"]}}
+
+
 def ydl_base(cookiefile=None, use_cookies=True):
     opts = {
         "quiet": True,
@@ -110,7 +135,8 @@ def ydl_base(cookiefile=None, use_cookies=True):
         "extractor_args": {
             "youtube": {
                 "player_client": ["tv_embedded", "web_embedded", "tv", "web"]
-            }
+            },
+            **POT_ARGS,
         },
     }
     if use_cookies:
@@ -195,7 +221,7 @@ def info(url, playlist=False):
         for _cl in (["ios"], ["android_vr"], ["android"]):
             _a = ydl_base(use_cookies=False)
             _a.pop("proxy", None)
-            _a["extractor_args"] = {"youtube": {"player_client": _cl}}
+            _a["extractor_args"] = {"youtube": {"player_client": _cl}, **POT_ARGS}
             _a["retries"] = 2
             _a["fragment_retries"] = 2
             _a["socket_timeout"] = 30
@@ -217,14 +243,14 @@ def info(url, playlist=False):
             for _wc in (True, False):
                 _p = ydl_base(cookiefile=None) if _wc else ydl_base(use_cookies=False)
                 _p.pop("proxy", None)
-                _p["extractor_args"] = {"youtube": {"player_client": _cl}}
+                _p["extractor_args"] = {"youtube": {"player_client": _cl}, **POT_ARGS}
                 _p["retries"] = 1
                 _p["fragment_retries"] = 1
                 _p["socket_timeout"] = 20
                 probe_sets.append(_p)
         _pa = ydl_base(use_cookies=False)
         _pa.pop("proxy", None)
-        _pa["extractor_args"] = {"youtube": {"player_client": ["android"]}}
+        _pa["extractor_args"] = {"youtube": {"player_client": ["android"]}, **POT_ARGS}
         _pa["retries"] = 1
         _pa["fragment_retries"] = 1
         _pa["socket_timeout"] = 20
@@ -514,7 +540,7 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             # می‌شد (۱۶۰MB در برابر ۲۰۰MB). (گزارش پرهام ۲۰۲۶-۱۱-۲۸)
             opts["format_sort"] = ["br", "size", "res", "fps"]
         if clients:
-            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+            opts["extractor_args"] = {"youtube": {"player_client": clients}, **POT_ARGS}
         if clients in (["android"], ["ios"], ["android_vr"]):
             # این کلاینت‌ها باید بدون کوکی برن؛ با کوکی یا استوری‌بورد
             # می‌دن یا اصلاً جواب نمی‌دن
