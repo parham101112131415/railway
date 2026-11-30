@@ -33,13 +33,19 @@ RUN curl -fsSL https://deno.land/install.sh | sh -s -- -y \
     && mv /root/.deno/bin/deno /usr/local/bin/deno
 ENV PATH="/usr/local/bin:${PATH}"
 
-# سرور توکن PO برای yt-dlp (bgutil، نسخهٔ Rust — باینری آماده): یوتیوب از
-# آی‌پی دیتاسنتر بدون توکن PO لیست فرمت‌ها رو نصفه می‌ده (لاگ زندهٔ
-# ۲۰۲۶-۱۱-۳۰: سقف 1080 با فقط ۷ فرمت). پلاگینِ پکیج
-# bgutil-ytdlp-pot-provider توی requirements.txt موقع نیاز از این سرور
-# (127.0.0.1:4416) توکن می‌گیره؛ start.sh اجراش می‌کنه.
-RUN curl -fsSL -o /usr/local/bin/bgutil-pot https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-linux-x86_64 \
-    && chmod +x /usr/local/bin/bgutil-pot
+# سرور توکن PO برای yt-dlp (bgutil رسمی Brainicism، نسخهٔ 2.0.2 — دقیقاً
+# هم‌نسخهٔ پلاگین pip): یوتیوب از آی‌پی دیتاسنتر بدون توکن PO لیست
+# فرمت‌ها رو نصفه می‌ده (لاگ زندهٔ ۲۰۲۶-۱۱-۳۰: سقف 1080 با فقط ۷ فرمت).
+# پلاگین موقع نیاز از این سرور (127.0.0.1:4416) توکن می‌گیره؛
+# start.sh اجراش می‌کنه. ناهم‌نسخه بودن پلاگین و سرور = پلاگین اصلاً
+# درخواست نمی‌فرسته (هشدار «major versions are mismatched» توی لاگ
+# ۲۰۲۶-۱۱-۳۰ دیده شد؛ باینری Rust نسخهٔ 0.8.1 به همین دلیل حذف شد).
+RUN curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.gz \
+      | tar -xz -C /usr/local --strip-components=1
+RUN curl -fsSL https://github.com/Brainicism/bgutil-ytdlp-pot-provider/archive/refs/tags/2.0.2.tar.gz \
+      | tar -xz -C /opt \
+    && mv /opt/bgutil-ytdlp-pot-provider-2.0.2 /opt/bgutil \
+    && cd /opt/bgutil/server && (npm ci || npm install) && npx tsc
 
 WORKDIR /app
 
