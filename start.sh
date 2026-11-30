@@ -73,5 +73,23 @@ if [ -f /app/xray-client.json ] && command -v xray >/dev/null 2>&1; then
     done
 fi
 
+# سرور توکن PO (bgutil) برای yt-dlp روی 127.0.0.1:4416 — یوتیوب بدون
+# PO از آی‌پی دیتاسنتر لیست فرمت رو نصفه می‌ده. خرابیش نباید بات رو
+# نگه داره؛ بدون اون هم ادامه می‌ده (فقط سقف کیفیت برمی‌گرده).
+if command -v bgutil-pot >/dev/null 2>&1; then
+    echo "[start] راه‌اندازی سرور توکن PO روی 127.0.0.1:4416 ..."
+    bgutil-pot server --host 127.0.0.1 --port 4416 >>/tmp/pot.log 2>&1 &
+    for i in $(seq 1 10); do
+        if (echo > /dev/tcp/127.0.0.1/4416) 2>/dev/null; then
+            echo "[start] سرور توکن PO بالا اومد ✅"
+            break
+        fi
+        if [ "$i" = "10" ]; then
+            echo "[start] سرور توکن PO بالا نیومد — بات بدون PO ادامه می‌ده (لاگ: /tmp/pot.log)"
+        fi
+        sleep 1
+    done
+fi
+
 echo "[start] اجرای بریج‌بات ..."
 exec python bridge_bot.py
