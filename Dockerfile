@@ -33,6 +33,14 @@ RUN curl -fsSL https://deno.land/install.sh | sh -s -- -y \
     && mv /root/.deno/bin/deno /usr/local/bin/deno
 ENV PATH="/usr/local/bin:${PATH}"
 
+# سرور توکن PO برای yt-dlp (bgutil، نسخهٔ Rust — باینری آماده): یوتیوب از
+# آی‌پی دیتاسنتر بدون توکن PO لیست فرمت‌ها رو نصفه می‌ده (لاگ زندهٔ
+# ۲۰۲۶-۱۱-۳۰: سقف 1080 با فقط ۷ فرمت). پلاگینِ پکیج
+# bgutil-ytdlp-pot-provider توی requirements.txt موقع نیاز از این سرور
+# (127.0.0.1:4416) توکن می‌گیره؛ start.sh اجراش می‌کنه.
+RUN curl -fsSL -o /usr/local/bin/bgutil-pot https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-linux-x86_64 \
+    && chmod +x /usr/local/bin/bgutil-pot
+
 WORKDIR /app
 
 COPY requirements.txt .
