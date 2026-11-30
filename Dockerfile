@@ -63,3 +63,5 @@ ENV MOVIE_BOT_DIR=/app/movie_bot
 RUN mkdir -p /app/downloads /var/lib/telegram-bot-api
 
 CMD ["/app/start.sh"]
+
+# pot-server: Brainicism 2.0.2 (final tree marker)
