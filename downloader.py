@@ -113,6 +113,7 @@ def tunnel_up():
 # آدرس توکن می‌گیره؛ اگه سرور پایین باشه yt-dlp هشدار می‌ده و بدون
 # توکن ادامه می‌ده.
 POT_ARGS = {"youtubepot-bgutilhttp": {"base_url": ["http://127.0.0.1:4416"]}}
+_POT_LOG_DUMPED = False
 
 
 def ydl_base(cookiefile=None, use_cookies=True):
@@ -238,7 +239,13 @@ def info(url, playlist=False):
         # بی‌کوکی امتحان می‌شن — از آی‌پی دیتاسنتر رفتار یوتیوب با این دو
         # حالت فرق می‌کنه. هر تلاش یه خط لاگ می‌ده که معلوم باشه هر
         # کلاینت دقیقاً چی برگردونده (عیب‌یابی سقف 1080 — ۲۰۲۶-۱۱-۳۰).
-        probe_sets = [opts]
+        # پروب اول (کمبو) با لاگ کامل yt-dlp اجرا می‌شه تا خط‌های [pot]
+        # توی لاگ ریلوی دیده بشن و معلوم بشه توکن PO اصلاً گرفته می‌شه
+        # یا نه و کجا می‌شکنه (عیب‌یابی ۲۰۲۶-۱۱-۳۰). بقیهٔ پروب‌ها ساکتن.
+        _dbg = dict(opts)
+        _dbg["verbose"] = True
+        _dbg["no_warnings"] = False
+        probe_sets = [_dbg]
         for _cl in (["ios"], ["android_vr"]):
             for _wc in (True, False):
                 _p = ydl_base(cookiefile=None) if _wc else ydl_base(use_cookies=False)
@@ -303,6 +310,16 @@ def info(url, playlist=False):
             if maxh >= 2160:
                 break
         print(f"[downloader] info merged: formats={len(merged)} maxh={maxh}", flush=True)
+        # یه بار در هر پروسه: دمِ لاگ سرور PO رو هم چاپ کن که معلوم بشه
+        # سرور اصلاً درخواستی گرفته یا نه.
+        global _POT_LOG_DUMPED
+        if not _POT_LOG_DUMPED:
+            _POT_LOG_DUMPED = True
+            try:
+                with open("/tmp/pot.log", "r", errors="replace") as _pf:
+                    print("[downloader] pot.log tail:\n" + _pf.read()[-1500:], flush=True)
+            except Exception as _pe:
+                print(f"[downloader] pot.log unreadable: {_pe}", flush=True)
         if best_inf is not None:
             best_inf = dict(best_inf)
             best_inf["formats"] = list(merged.values())
