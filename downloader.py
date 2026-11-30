@@ -422,17 +422,40 @@ def _pick_format(fmt_code, is_audio, audio_idx=None):
         return "bestaudio/best"
     if audio_idx is not None:
         h = int(audio_idx)
-        return f"bestvideo[height<={h}]+bestaudio/best[height<={h}]/best"
+        return f"bestvideo[height<={h}]+bestaudio/best[height<={h}]"
     if fmt_code and str(fmt_code).isdigit():
-        return f"{fmt_code}+bestaudio/{fmt_code}/best"
+        return f"{fmt_code}+bestaudio/{fmt_code}"
     if fmt_code and "height" in str(fmt_code):
-        return f"{fmt_code}/best"
+        return f"{fmt_code}"
     if fmt_code:
         return f"{fmt_code}/best"
     return "bestvideo+bestaudio/best"
 
 
-def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True, audio_quality=None):
+# توجه: دنبالهٔ «/best» از انتخاب‌های دقیق/سقف‌دار حذف شده. قبلاً
+# «{fid}+bestaudio/{fid}/best» باعث می‌شد اگه کلاینت اول فرمت دقیق
+# رو نداشت، همون تلاش اول با «best» عمومی موفق بشه و یه فایل
+# پایین‌تر (مثلاً 1080 به‌جای 1440) بی‌سروصدا تحویل داده بشه —
+# درحالی‌که کلاینت بعدی (tv_samsung و…) همون فرمت دقیق رو داشت.
+# (گزارش پرهام ۲۰۲۶-۱۱-۳۰.) فالبک عمومی هنوز جدا توی format_tries
+# هست و فقط بعد از اینکه فرمت دقیق روی همهٔ کلاینت‌ها نشد میاد.
+def _probe_height(path):
+    """ارتفاع واقعی ویدیو رو با ffprobe می‌خونه؛ اگه نشد None."""
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=height",
+             "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=30)
+        lines = (r.stdout or "").strip().splitlines()
+        if lines and lines[0].strip().isdigit():
+            return int(lines[0].strip())
+    except Exception as e:
+        print(f"[downloader] ffprobe نشد: {e}", flush=True)
+    return None
+
+
+def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True, audio_quality=None, requested_height=None):
     if is_instagram_url(url):
         base = ydl_base(cookiefile=INSTA_COOKIES)
         client_tries = [None]
@@ -541,6 +564,27 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
     else:
         attempts = [(c, f) for c in client_tries for f in format_tries]
 
+    def _checked(p):
+        """فایل دانلودشده رو فقط اگه ارتفاعش با انتخاب کاربر بخونه قبول
+        می‌کنه؛ اگه کمتر بود حذفش می‌کنه و None برمی‌گردونه تا حلقه
+        سراغ تلاش بعدی (کلاینت بعدی) بره. اگه ارتفاع خواسته نشده بود
+        یا ffprobe نتونست بخونتش، فایل همون‌طور قبول می‌شه."""
+        if not p or not os.path.exists(p):
+            return p
+        if _is_exact and requested_height:
+            h = _probe_height(p)
+            if h is not None and h < requested_height:
+                print(f"[downloader] فایل {h}p اومد ولی {requested_height}p خواسته شده بود — تلاش بعدی",
+                      flush=True)
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+                return None
+            if h is not None:
+                print(f"[downloader] ارتفاع تحویلی {h}p ✅", flush=True)
+        return p
+
     last_err = None
     for clients, fmt in attempts:
         opts = dict(base)
@@ -601,7 +645,10 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
                 if "requested_downloads" in info and info["requested_downloads"]:
                     p = info["requested_downloads"][0].get("filepath")
                     if p:
-                        return p
+                        _ok = _checked(p)
+                        if _ok:
+                            return _ok
+                        continue
                 path = ydl.prepare_filename(info)
                 if is_audio:
                     base_p = os.path.splitext(path)[0]
@@ -609,7 +656,10 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
                         if os.path.exists(base_p + ext):
                             return base_p + ext
                 if path and os.path.exists(path):
-                    return path
+                    _ok = _checked(path)
+                    if _ok:
+                        return _ok
+                    continue
                 return path
         except Exception as e:
             last_err = e
@@ -631,7 +681,10 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
                     state["done"] = True
                     path = ydl.prepare_filename(info) if info else None
                     if path:
-                        return path
+                        _ok = _checked(path)
+                        if _ok:
+                            return _ok
+                        continue
             except Exception as e2:
                 last_err = e2
                 continue
