@@ -2108,6 +2108,14 @@ def _quality_menu_items(inf):
             t = (fsz * 8 / d / 1000) if fsz and d else 0
         return (t, f.get("fps") or 0)
 
+    # فرمت مستقیم (http/https با URL) به HLS ترجیح داده می‌شه: حجمش با
+    # HEAD دقیق درمیاد و دانلودش هم مستقیمه. فرمت‌های visionos همشون
+    # m3u8ان و بالاترین tbr رو هم دارن، پس بدون این ترجیح همهٔ ردیف‌های
+    # منو HLS می‌شدن و حجم‌ها برای همیشه تقریبی (~) می‌موندن — و هیچ
+    # head_sizeای هم صدا زده نمی‌شد (لاگ زندهٔ ۲۰۲۶-۱۱-۳۰).
+    def _is_direct(f):
+        return (f.get("protocol") or "https") in ("http", "https") and bool(f.get("url"))
+
     picked = []  # (res, format, cands)
     for res in order:
         if res in seen:
@@ -2117,7 +2125,7 @@ def _quality_menu_items(inf):
         if not cands:
             continue
         seen.add(res)
-        picked.append((res, max(cands, key=_score), cands))
+        picked.append((res, max(cands, key=lambda f: (_is_direct(f), _score(f))), cands))
 
     # بهترین صدای جدا — همونی که موقع دانلود با ویدیو مرج می‌شه و حجمش
     # باید جزو حجم نهایی حساب بشه.
