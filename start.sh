@@ -77,7 +77,7 @@ fi
 # PO از آی‌پی دیتاسنتر لیست فرمت رو نصفه می‌ده. خرابیش نباید بات رو
 # نگه داره؛ بدون اون هم ادامه می‌ده (فقط سقف کیفیت برمی‌گرده).
 if command -v bgutil-pot >/dev/null 2>&1; then
-    echo "[start] راه‌اندازی سرور توکن PO روی 127.0.0.1:4416 ..."
+    echo "[start] راه‌اندازی سرور توکن PO روی 127.0.0.1:4416 ... (bgutil-pot: $(command -v bgutil-pot))"
     bgutil-pot server --host 127.0.0.1 --port 4416 >>/tmp/pot.log 2>&1 &
     for i in $(seq 1 10); do
         if (echo > /dev/tcp/127.0.0.1/4416) 2>/dev/null; then
@@ -89,6 +89,8 @@ if command -v bgutil-pot >/dev/null 2>&1; then
         fi
         sleep 1
     done
+else
+    echo "[start] ⚠️ باینری bgutil-pot توی ایمیج نیست — سرور توکن PO اجرا نشد"
 fi
 
 echo "[start] اجرای بریج‌بات ..."
