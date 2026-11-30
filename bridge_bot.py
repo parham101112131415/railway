@@ -2096,6 +2096,19 @@ def _quality_menu_items(inf):
         {f.get("height") for f in formats if f.get("vcodec") != "none" and f.get("height")},
         reverse=True,
     )
+    # برای هر رزولوشن، پُربیت‌ریت‌ترین انکود انتخاب می‌شه (نه اولینِ لیست) —
+    # یوتیوب برای یه کیفیت چند انکود با حجم/کیفیت متفاوت می‌ده و بات‌های
+    # دانلودر بزرگ دقیقاً همین چاق‌ترین رو برمی‌دارن. (مقایسه با
+    # @instadowbot به درخواست پرهام، ۲۰۲۶-۱۱-۲۸)
+    def _score(f):
+        t = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or 0
+        if not t:
+            fsz = f.get("filesize") or f.get("filesize_approx") or 0
+            d = inf.get("duration") or 0
+            t = (fsz * 8 / d / 1000) if fsz and d else 0
+        return (t, f.get("fps") or 0)
+
+    picked = []  # (res, format, cands)
     for res in order:
         if res in seen:
             continue
@@ -2104,25 +2117,65 @@ def _quality_menu_items(inf):
         if not cands:
             continue
         seen.add(res)
-        # برای هر رزولوشن، پُربیت‌ریت‌ترین انکود انتخاب می‌شه (نه اولینِ لیست) —
-        # یوتیوب برای یه کیفیت چند انکود با حجم/کیفیت متفاوت می‌ده و بات‌های
-        # دانلودر بزرگ دقیقاً همین چاق‌ترین رو برمی‌دارن. (مقایسه با
-        # @instadowbot به درخواست پرهام، ۲۰۲۶-۱۱-۲۸)
-        def _score(f):
-            t = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or 0
-            if not t:
-                fsz = f.get("filesize") or f.get("filesize_approx") or 0
-                d = inf.get("duration") or 0
-                t = (fsz * 8 / d / 1000) if fsz and d else 0
-            return (t, f.get("fps") or 0)
-        f = max(cands, key=_score)
-        fs = f.get("filesize") or f.get("filesize_approx")
+        picked.append((res, max(cands, key=_score), cands))
+
+    # بهترین صدای جدا — همونی که موقع دانلود با ویدیو مرج می‌شه و حجمش
+    # باید جزو حجم نهایی حساب بشه.
+    audio_cands = [f for f in formats
+                   if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+    best_audio = max(audio_cands, key=lambda a: a.get("tbr") or 0) if audio_cands else None
+
+    # حجم دقیق (درخواست پرهام ۲۰۲۶-۱۱-۳۰: «حجم درست بگه، نه تقریبی»):
+    # اول filesize قطعی خودِ فرمت؛ اگه نبود، هدر Content-Length لینک
+    # مستقیم با یه درخواست HEAD سبک. همهٔ HEADها موازی‌ان که منو معطل
+    # نشه. فقط وقتی هیچ‌کدوم نشد می‌ریم سراغ تخمین (با علامت ~).
+    def _direct(f):
+        return (f.get("protocol") or "https") in ("http", "https") and bool(f.get("url"))
+
+    need_head = {}
+    for res, f, cands in picked:
+        if not f.get("filesize") and _direct(f):
+            need_head[f["url"]] = None
+        if f.get("acodec") in (None, "none") and best_audio is not None:
+            if not best_audio.get("filesize") and _direct(best_audio):
+                need_head[best_audio["url"]] = None
+    if need_head:
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            urls = list(need_head)
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                for u, sz in zip(urls, ex.map(dl.head_size, urls)):
+                    need_head[u] = sz
+        except Exception:
+            pass
+
+    def _exact(f):
+        if f is None:
+            return None
+        if f.get("filesize"):
+            return f["filesize"]
+        if _direct(f):
+            return need_head.get(f["url"])
+        return None
+
+    for res, f, cands in picked:
+        fs = _exact(f)
         est = False
+        if fs is not None and f.get("acodec") in (None, "none"):
+            # ویدیوی بی‌صدا + صدای جدا = حجم نهایی مجموع هر دوتاست؛ اگه
+            # حجم صدا معلوم نشه، عدد ناقص رو به اسم قطعی نشون نمی‌دیم.
+            asz = _exact(best_audio)
+            if asz is not None:
+                fs = fs + asz
+            else:
+                fs = None
         if not fs:
-            # یوتیوب برای خیلی از فرمت‌ها حجم نمی‌ده — از بیت‌ریت تخمین بزن
+            # تخمینِ آخر: filesize_approx خود یوتیوب هم تقریبیه (~ می‌خوره)
+            if f.get("filesize_approx"):
+                fs, est = f["filesize_approx"], True
             dur = inf.get("duration") or 0
             tbr = f.get("tbr") or ((f.get("vbr") or 0) + (f.get("abr") or 0)) or None
-            if not tbr or not dur:
+            if not fs and (not tbr or not dur):
                 for g in cands:
                     gfs = g.get("filesize") or g.get("filesize_approx")
                     if gfs:
