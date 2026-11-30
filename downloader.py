@@ -57,6 +57,8 @@ def head_size(url, timeout=8):
     if not url:
         return None
     import requests
+    from urllib.parse import urlparse
+    _host = urlparse(url).netloc
     _ua = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     try:
         r = requests.head(url, timeout=timeout, allow_redirects=True, headers=_ua)
@@ -64,8 +66,9 @@ def head_size(url, timeout=8):
             cl = (r.headers.get("Content-Length") or "").strip()
             if cl.isdigit() and int(cl) > 0:
                 return int(cl)
-    except Exception:
-        pass
+        print(f"[downloader] head_size HEAD {_host} -> {r.status_code}", flush=True)
+    except Exception as _e:
+        print(f"[downloader] head_size HEAD {_host} EXC {type(_e).__name__}", flush=True)
     try:
         r = requests.get(url, timeout=timeout, allow_redirects=True, stream=True,
                          headers={**_ua, "Range": "bytes=0-0"})
@@ -79,10 +82,11 @@ def head_size(url, timeout=8):
                 cl = (r.headers.get("Content-Length") or "").strip()
                 if cl.isdigit() and int(cl) > 0:
                     return int(cl)
+            print(f"[downloader] head_size GET {_host} -> {r.status_code} cr={cr[:40]!r}", flush=True)
         finally:
             r.close()
-    except Exception:
-        pass
+    except Exception as _e:
+        print(f"[downloader] head_size GET {_host} EXC {type(_e).__name__}", flush=True)
     return None
 
 
