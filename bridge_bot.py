@@ -7380,6 +7380,18 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     pass
 
 
+    # ارتفاعی که کاربر از منو انتخاب کرده (format_id → height از همون inf
+    # منو): دانلودر بعد از دانلود با ffprobe چک می‌کنه و اگه کمتر بود،
+    # فایل رو دور می‌ریزه و کلاینت بعدی رو امتحان می‌کنه — به‌جای اینکه
+    # بی‌سروصدا ۱۰۸۰ تحویل بده. (گزارش پرهام ۲۰۲۶-۱۱-۳۰)
+    _req_h = None
+    _fmt = job.get("fmt")
+    if _fmt and str(_fmt).isdigit():
+        for _f in ((job.get("inf") or {}).get("formats") or []):
+            if str(_f.get("format_id")) == str(_fmt) and _f.get("height"):
+                _req_h = int(_f["height"])
+                break
+
     # ── دانلود تکه‌ای برای فایل‌های بزرگ‌تر از سقف دیسک (ریلوی ~۵۰۰MB):
     # هر تکه جدا دانلود، ارسال و بلافاصله پاک می‌شه؛ دیسک هیچ‌وقت
     # بیشتر از یه تکه رو نگه نمی‌داره. (ایده‌ی خود پرهام، ۲۰۲۶-۱۱-۲۸)
@@ -7438,7 +7450,8 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     pass
                 _pp = await asyncio.to_thread(
                     dl.download, url, job.get("fmt"), is_audio=False,
-                    progress_hook=ydl_hook, section=(_s, _e), exact_cut=False)
+                    progress_hook=ydl_hook, section=(_s, _e), exact_cut=False,
+                    requested_height=_req_h)
                 if not _pp or not os.path.exists(_pp):
                     raise RuntimeError("خروجی دانلود این تکه خالی بود")
                 try:
@@ -7489,6 +7502,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             sub_lang=job.get("sub_lang"), progress_hook=ydl_hook,
             section=job.get("section"),
             audio_quality=job.get("audio_quality"),
+            requested_height=_req_h,
         )
     except Exception as e:
         if str(e) == "__cancel__":
