@@ -163,21 +163,72 @@ def info(url, playlist=False):
     if not (is_instagram_url(url) or is_tiktok_url(url)):
         opts.pop("proxy", None)
 
-    # ترتیب تلاش‌ها: اول حالت عادی (با کوکی)، بعد android بدون کوکی —
-    # از آی‌پی‌های دیتاسنتری کلاینت‌های وب/tv یا «صفحه را ریلود کن» و
-    # «بات نیستی؟» می‌گیرن یا با کوکیِ خراب فقط استوری‌بورد برمی‌گردونن،
-    # ولی android بدون کوکی فرمت واقعی (itag 18) می‌ده.
+    # ترتیب تلاش‌ها: اول حالت عادی (با کوکی)، بعد کلاینت‌های بدون کوکی.
+    # نکتهٔ مهم (گزارش پرهام ۲۰۲۶-۱۱-۳۰): ترکیب tv/web روی خیلی از ویدیوها
+    # فقط تا 1080 فرمت می‌ده (سقف یوتیوب برای کلاینت‌های بدون PO توکن) و
+    # کیفیت‌های 2K/4K فقط از کلاینت‌های ios و android_vr میان. پس برای
+    # یوتیوبِ تکی، همهٔ ترکیب‌ها رو می‌پرسیم و فرمت‌هاشون رو با هم ادغام
+    # می‌کنیم — منوی کیفیت از روی لیست ادغام‌شده ساخته می‌شه، نه اولین جواب.
     tries = [opts]
     if not (is_instagram_url(url) or is_tiktok_url(url)):
-        _a = ydl_base(use_cookies=False)
-        _a.pop("proxy", None)
-        _a["extractor_args"] = {"youtube": {"player_client": ["android"]}}
-        if playlist:
-            _a["noplaylist"] = False
-            _a["extract_flat"] = True
-        tries.append(_a)
+        for _cl in (["ios"], ["android_vr"], ["android"]):
+            _a = ydl_base(use_cookies=False)
+            _a.pop("proxy", None)
+            _a["extractor_args"] = {"youtube": {"player_client": _cl}}
+            _a["retries"] = 2
+            _a["fragment_retries"] = 2
+            _a["socket_timeout"] = 30
+            if playlist:
+                _a["noplaylist"] = False
+                _a["extract_flat"] = True
+            tries.append(_a)
 
     last_err = None
+    if not (is_instagram_url(url) or is_tiktok_url(url)) and not playlist:
+        # مسیر ادغام فرمت‌ها (فقط یوتیوبِ تکی): هر ترکیبی که جواب بده،
+        # فرمت‌های واقعی‌اش (نه استوری‌بورد) به لیست مشترک اضافه می‌شه و
+        # متادیتا از کامل‌ترین جواب میاد.
+        merged = {}
+        best_inf = None
+        best_count = -1
+        maxh = 0
+        succeeded = False
+        for _idx, o in enumerate(tries):
+            # android فقط نجاتِ آخره: اگه یه ترکیب دیگه حداقل 1080 داده،
+            # android چیزی اضافه نمی‌کنه — ردش کن که منو معطل نشه.
+            if _idx == len(tries) - 1 and succeeded and maxh >= 1080:
+                break
+            try:
+                with yt_dlp.YoutubeDL(o) as ydl:
+                    inf = ydl.extract_info(url, download=False)
+            except Exception as e:
+                last_err = e
+                continue
+            if not inf:
+                continue
+            _real = [f for f in (inf.get("formats") or [])
+                     if not str(f.get("format_id", "")).startswith("sb")]
+            if not _real:
+                print("[downloader] یه ترکیب فقط استوری‌بورد داد — رد شد", flush=True)
+                continue
+            succeeded = True
+            for f in _real:
+                fid = f.get("format_id")
+                if fid and fid not in merged:
+                    merged[fid] = f
+            if len(_real) > best_count:
+                best_count = len(_real)
+                best_inf = inf
+            maxh = max((f.get("height") or 0) for f in merged.values())
+            if maxh >= 2160:
+                break
+        if best_inf is not None:
+            best_inf = dict(best_inf)
+            best_inf["formats"] = list(merged.values())
+            return best_inf
+        if last_err:
+            raise last_err
+
     _max_att = 2 if is_instagram_url(url) else 5
     for attempt in range(_max_att):
         o = tries[attempt] if attempt < len(tries) else tries[-1]
@@ -303,6 +354,11 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             # «720p» بی‌سروصدا همون فایل 160MBای 360p می‌شد، درحالی‌که منو
             # 1.6GB نشون می‌داد. (گزارش پرهام ۲۰۲۶-۱۱-۲۸)
             None,
+            # ios و android_vr تنها کلاینت‌هایی‌ان که فرمت‌های 2K/4K رو
+            # بدون PO توکن می‌دن (گزارش پرهام ۲۰۲۶-۱۱-۳۰) — فرمت دقیقی که
+            # کاربر از منو انتخاب کرده ممکنه فقط روی اینا پیدا بشه.
+            ["ios"],
+            ["android_vr"],
             ["tv_embedded", "web_embedded"],
             ["web"],
             ["tv"],
@@ -404,8 +460,9 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
             opts["format_sort"] = ["br", "size", "res", "fps"]
         if clients:
             opts["extractor_args"] = {"youtube": {"player_client": clients}}
-        if clients == ["android"]:
-            # android باید بدون کوکی بره؛ با کوکی فقط استوری‌بورد می‌ده
+        if clients in (["android"], ["ios"], ["android_vr"]):
+            # این کلاینت‌ها باید بدون کوکی برن؛ با کوکی یا استوری‌بورد
+            # می‌دن یا اصلاً جواب نمی‌دن
             opts.pop("cookiefile", None)
         if is_audio:
             _pp = {"key": "FFmpegExtractAudio", "preferredcodec": "mp3"}
