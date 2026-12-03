@@ -148,6 +148,39 @@ def ydl_base(cookiefile=None, use_cookies=True):
     return opts
 
 
+def _ig_route_bases(url, cap_retries=False):
+    """مسیرهای دانلود اینستا/تیک‌تاک به ترتیب اولویت — هر مسیر یه ترکیب
+    کوکی/پروکسیه و اگه یکی مُرد، بعدی امتحان می‌شه.
+
+    درس ۲۰۲۶-۱۲-۰۳ (لاگ زندهٔ ریلوی): تشخیص آهنگ ریلز Dgc5tPkoMK9 مرد چون
+    دانلود صدا با «Connection reset by peer» (curl 35) fail شد و بات
+    بی‌جهت پیام «از هر سه منبع نتونستم تشخیص بدم» نشون داد — درحالی‌که
+    همون ریلز بدون کوکی از تونل سالم دانلود شد. یه ترکیب (کوکی کهنه یا
+    یه مسیر شبکهٔ خاص) نباید کل دانلود رو گروگان بگیره."""
+    def _mk(cookiefile, use_cookies, proxy):
+        b = ydl_base(cookiefile=cookiefile, use_cookies=use_cookies)
+        if not proxy:
+            b.pop("proxy", None)
+        if cap_retries:
+            b["socket_timeout"] = 20
+            b["retries"] = 2
+            b["fragment_retries"] = 2
+            b["retry_sleep"] = 2
+        return b
+
+    if is_tiktok_url(url):
+        return [
+            _mk(None, False, True),    # بدون کوکی + پروکسی
+            _mk(None, False, False),   # بدون کوکی، مستقیم
+        ]
+    return [
+        _mk(INSTA_COOKIES, True, True),    # کوکی + پروکسی (رفتار قبلی)
+        _mk(None, False, True),            # بدون کوکی + پروکسی
+        _mk(INSTA_COOKIES, True, False),   # کوکی، مستقیم
+        _mk(None, False, False),           # بدون کوکی، مستقیم
+    ]
+
+
 def cached_path(url):
     return _cache.get(url)
 
@@ -210,13 +243,20 @@ def info(url, playlist=False):
     if not (is_instagram_url(url) or is_tiktok_url(url)):
         opts.pop("proxy", None)
 
+    # اینستا/تیک‌تاک: تلاش‌ها = مسیرهای کوکی/پروکسی (درس ۲۰۲۶-۱۲-۰۳ —
+    # یه مسیر مُرده نباید کل info رو بکشه پایین).
+    if is_instagram_url(url) or is_tiktok_url(url):
+        tries = _ig_route_bases(url, cap_retries=True)
+        # روی هر مسیر همون سقف‌های سریع اینستا اعمال شده (توی _ig_route_bases
+        # با cap_retries)؛ اینجا فقط مطمئن می‌شیم opts اولی هم توی لیسته.
     # ترتیب تلاش‌ها: اول حالت عادی (با کوکی)، بعد کلاینت‌های بدون کوکی.
     # نکتهٔ مهم (گزارش پرهام ۲۰۲۶-۱۱-۳۰): ترکیب tv/web روی خیلی از ویدیوها
     # فقط تا 1080 فرمت می‌ده (سقف یوتیوب برای کلاینت‌های بدون PO توکن) و
     # کیفیت‌های 2K/4K فقط از کلاینت‌های ios و android_vr میان. پس برای
     # یوتیوبِ تکی، همهٔ ترکیب‌ها رو می‌پرسیم و فرمت‌هاشون رو با هم ادغام
     # می‌کنیم — منوی کیفیت از روی لیست ادغام‌شده ساخته می‌شه، نه اولین جواب.
-    tries = [opts]
+    if not (is_instagram_url(url) or is_tiktok_url(url)):
+        tries = [opts]
     if not (is_instagram_url(url) or is_tiktok_url(url)):
         for _cl in (["ios"], ["android_vr"], ["android"]):
             _a = ydl_base(use_cookies=False)
@@ -324,9 +364,11 @@ def info(url, playlist=False):
         if last_err:
             raise last_err
 
-    _max_att = 2 if is_instagram_url(url) else 5
+    _max_att = len(tries) if (is_instagram_url(url) or is_tiktok_url(url)) else 5
     for attempt in range(_max_att):
         o = tries[attempt] if attempt < len(tries) else tries[-1]
+        if is_instagram_url(url) or is_tiktok_url(url):
+            print(f"[downloader] info مسیر {attempt + 1}/{_max_att}: کوکی={'دارد' if 'cookiefile' in o else 'ندارد'}، پروکسی={'دارد' if 'proxy' in o else 'ندارد'}", flush=True)
         try:
             with yt_dlp.YoutubeDL(o) as ydl:
                 inf = ydl.extract_info(url, download=False)
@@ -345,7 +387,7 @@ def info(url, playlist=False):
                 print("[downloader] کوکی کهنه اینستا — بدون کوکی ادامه", flush=True)
                 continue
             if attempt < _max_att - 1:
-                time.sleep(4 + attempt * 4)
+                time.sleep(2 if (is_instagram_url(url) or is_tiktok_url(url)) else 4 + attempt * 4)
                 continue
             raise
     if last_err:
@@ -586,7 +628,17 @@ def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progr
         return p
 
     last_err = None
-    for clients, fmt in attempts:
+    # اینستا/تیک‌تاک: تلاش‌ها روی مسیرهای کوکی/پروکسی ضرب می‌شن تا یه مسیر
+    # مُرده (کوکی کهنه، تونل خوابیده، آی‌پی بلاک) کل دانلود رو نکشه پایین
+    # (درس ۲۰۲۶-۱۲-۰۳). بقیهٔ سایت‌ها همون یه مسیر همیشگی.
+    _route_attempts = [(base, c, f) for c, f in attempts]
+    if is_instagram_url(url) or is_tiktok_url(url):
+        _route_attempts = [(_b, c, f) for _b in _ig_route_bases(url) for c, f in attempts]
+    _last_route = None
+    for base, clients, fmt in _route_attempts:
+        if base is not _last_route:
+            _last_route = base
+            print(f"[downloader] مسیر دانلود: کوکی={'دارد' if 'cookiefile' in base else 'ندارد'}، پروکسی={'دارد' if 'proxy' in base else 'ندارد'}", flush=True)
         opts = dict(base)
         opts.update(
             {
