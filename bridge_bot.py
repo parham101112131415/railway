@@ -2920,18 +2920,22 @@ async def _acr_recognize(audio_path):
     results = []
     clips = []
     try:
-        for idx, start in enumerate(starts):
-            clip = await make_clip(start, idx)
-            if not clip:
+        # پنجره‌ها موازی اجرا می‌شن (قبلاً پشت سر هم بودن). شرط اجماع
+        # پایین دست نخورده: هنوز همه‌ی پنجره‌ها چک می‌شن و حداقل ۲ پنجره
+        # باید روی یک آهنگ توافق کنن — تک‌نتیجه‌ی ACR (حتی با امتیاز ۱۰۰)
+        # به‌تنهایی قبول نیست، چون قبلاً false-positive دیده شده.
+        _made = await asyncio.gather(
+            *[make_clip(start, idx) for idx, start in enumerate(starts)],
+            return_exceptions=True)
+        _rec_jobs = []
+        for idx, clip in enumerate(_made):
+            if not clip or isinstance(clip, Exception):
                 continue
             clips.append(clip)
-            res = await recognize_clip(clip, idx)
-            if res:
+            _rec_jobs.append(recognize_clip(clip, idx))
+        for res in await asyncio.gather(*_rec_jobs, return_exceptions=True):
+            if res and not isinstance(res, Exception):
                 results.append(res)
-                # Do NOT stop after one high-confidence ACR result.
-                # ACR can occasionally return a false 100-point match on
-                # short/edited Reel audio. All selected windows must be checked
-                # so we can require cross-window agreement.
     finally:
         for clip in clips:
             try:
@@ -3088,12 +3092,18 @@ async def _audd_recognize(audio_path, token):
 
     # قبلاً 3 پنجره‌ی 20+ ثانیه‌ای و شرط 2/3 داشتیم؛ یک ریلز می‌تواند فقط
     # در یک پنجره‌ی تمیز match شود. اینجا 4 پنجره‌ی کوتاه‌تر و هم‌پوشان داریم.
+    # پنجره‌ها موازی اجرا می‌شن (قبلاً پشت سر هم بودن و هرکدوم چند ثانیه
+    # می‌سوزوندن)؛ رأی‌گیری و منطق اطمینان پایین دقیقاً مثل قبله.
+    _win_args = []
     for start in points:
         if duration > 0 and start >= duration:
             continue
         dur = min(15.0, max(3.0, duration-start) if duration > 0 else 15.0)
-        r = await one_window(start, dur)
-        if r:
+        _win_args.append((start, dur))
+    for r in await asyncio.gather(
+            *[one_window(s, d) for s, d in _win_args],
+            return_exceptions=True):
+        if r and not isinstance(r, Exception):
             hits.append(r)
 
     if not hits:
@@ -3625,17 +3635,47 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 print(f"[song-id] ACRCloud خطا: {type(e).__name__}", flush=True)
                 return None
 
-        audd_res, shazam_res, acr_res = await asyncio.gather(
-            _audd_wrapped(), _shazam_wrapped(), _acr_wrapped(),
-            return_exceptions=True)
-        # gather با return_exceptions=True هیچ‌وقت raise نمی‌کنه، ولی برای
-        # اطمینان هر نتیجه‌ی Exception رو None می‌کنیم
-        if isinstance(audd_res, Exception):
-            audd_res = None
-        if isinstance(shazam_res, Exception):
-            shazam_res = None
-        if isinstance(acr_res, Exception):
-            acr_res = None
+        # خروج زودهنگام: هر سه موتور موازی اجرا می‌شن، ولی به‌محض اینکه
+        # نتیجه طبق همون اولویت پایین قابل‌تصمیم شد، منتظر بقیه نمی‌مونیم
+        # (مثلاً AudD مطمئن اومد → شزام/ACR چند ثانیه الکی نگه‌مون نمی‌دارن).
+        # ترتیب اولویت و شرط‌های اطمینان دقیقاً مثل قبله.
+        _eng_tasks = {
+            "audd": asyncio.ensure_future(_audd_wrapped()),
+            "shazam": asyncio.ensure_future(_shazam_wrapped()),
+            "acr": asyncio.ensure_future(_acr_wrapped()),
+        }
+        _eng_res = {}
+
+        def _eng_decidable():
+            if "audd" not in _eng_res:
+                return False
+            _a = _eng_res["audd"]
+            if _a and (_a.get("title") or "").strip() \
+                    and float(_a.get("score") or 0) >= 0.7:
+                return True
+            if "shazam" not in _eng_res:
+                return False
+            if _eng_res["shazam"]:
+                return True
+            return "acr" in _eng_res
+
+        _pending = set(_eng_tasks.values())
+        while _pending and not _eng_decidable():
+            _done, _pending = await asyncio.wait(
+                _pending, return_when=asyncio.FIRST_COMPLETED)
+            for _t in _done:
+                for _name, _task in _eng_tasks.items():
+                    if _task is _t:
+                        try:
+                            _eng_res[_name] = _t.result()
+                        except Exception:
+                            _eng_res[_name] = None
+        for _task in _eng_tasks.values():
+            if not _task.done():
+                _task.cancel()
+        audd_res = _eng_res.get("audd")
+        shazam_res = _eng_res.get("shazam")
+        acr_res = _eng_res.get("acr")
 
         # اولویت ۱: AudD با اطمینان بالا
         if audd_res:
@@ -3859,7 +3899,7 @@ def _normalize_song_meta(artist, title, yt_title=None):
     return artist, title
 
 
-async def make_song_download_job(chosen, artist=None, title=None):
+async def make_song_download_job(chosen, artist=None, title=None, prefetch_lyrics=True):
     """
     جاب دانلود آهنگ + دکمه‌ی همیشگی «متن آهنگ».
     کپشن ویدیوی اینستا اینجا استفاده نمی‌شود.
@@ -3880,14 +3920,18 @@ async def make_song_download_job(chosen, artist=None, title=None):
     # برای تگ و جستجوی متن تمیز کن: بخش فارسی اولویت دارد.
     lyrics_artist, lyrics_title = _normalize_song_meta(lyrics_artist, lyrics_title, t_clean)
 
-    lyrics_text = await fetch_lyrics(lyrics_artist, lyrics_title, raw_title=t)
-    # اگر با عنوان تمیز پیدا نشد، بخش فارسیِ خامِ عنوان یوتیوب را هم امتحان کن
-    if not lyrics_text:
-        fa_raw = " ".join(re.findall(r"[\u0600-\u06FF]+", t_clean or t or ""))
-        if fa_raw and fa_raw != lyrics_title:
-            lyrics_text = await fetch_lyrics(lyrics_artist, fa_raw, raw_title=t)
-            if lyrics_text and not lyrics_title:
-                lyrics_title = fa_raw
+    # prefetch_lyrics=False یعنی متن رو اینجا نگیر تا دانلود منتظر جستجوی
+    # متن نمونه؛ دکمه‌ی «متن آهنگ» موقع زدن خودش می‌گیره (ورودی pending).
+    lyrics_text = None
+    if prefetch_lyrics:
+        lyrics_text = await fetch_lyrics(lyrics_artist, lyrics_title, raw_title=t)
+        # اگر با عنوان تمیز پیدا نشد، بخش فارسیِ خامِ عنوان یوتیوب را هم امتحان کن
+        if not lyrics_text:
+            fa_raw = " ".join(re.findall(r"[\u0600-\u06FF]+", t_clean or t or ""))
+            if fa_raw and fa_raw != lyrics_title:
+                lyrics_text = await fetch_lyrics(lyrics_artist, fa_raw, raw_title=t)
+                if lyrics_text and not lyrics_title:
+                    lyrics_title = fa_raw
     lyrics_id = _cache_lyrics_ref(lyrics_artist, lyrics_title, lyrics_text, raw=t)
     extra_markup = InlineKeyboardMarkup([
         [InlineKeyboardButton("📝 متن آهنگ", callback_data=f"lyrics:{lyrics_id}")]
@@ -4302,11 +4346,9 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                 t_clean = _clean_song_title(t)
                 lyrics_artist, lyrics_title = _guess_artist_title(t_clean, lyrics_artist)
 
-            # همیشه دکمه‌ی «متن آهنگ» زیر فایل — متن از قبل یا موقع زدن دکمه
-            lyrics_text = None
-            if lyrics_title:
-                lyrics_text = await fetch_lyrics(lyrics_artist, lyrics_title, raw_title=t)
-            lyrics_id = _cache_lyrics_ref(lyrics_artist, lyrics_title, lyrics_text, raw=t)
+            # همیشه دکمه‌ی «متن آهنگ» زیر فایل — متن رو اینجا نمی‌گیریم تا
+            # دانلود منتظر جستجوی متن نمونه؛ دکمه موقع زدن خودش می‌گیره.
+            lyrics_id = _cache_lyrics_ref(lyrics_artist, lyrics_title, None, raw=t)
             extra_markup = InlineKeyboardMarkup([
                 [InlineKeyboardButton("📝 متن آهنگ", callback_data=f"lyrics:{lyrics_id}")]
             ])
@@ -4318,7 +4360,9 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     chosen if isinstance(chosen, dict) else {"url": chosen_url, "title": t},
                     artist=lyrics_artist,
                     title=lyrics_title,
+                    prefetch_lyrics=False,
                 )
+                job["auto_picked"] = True
                 if thumb_url:
                     job["tag_cover_url"] = thumb_url
                 if genesis_url:
@@ -6288,6 +6332,32 @@ async def _send_reel_downloaded(ctx, chat_id, fmt, kb, inf):
             pass
 
 
+_PREFETCH_TASKS = set()
+
+
+async def _prefetch_reel_audio(url):
+    """پس‌زمینه: صدای ریلز رو از همین حالا (موقع رسیدن لینک) دانلود و کش
+    می‌کنه تا وقتی کاربر «پیدا کردن آهنگ» رو زد، دانلود صدا از مسیرش حذف
+    شده باشه. کاملاً best-effort — خطا فقط لاگ می‌شه."""
+    try:
+        if not dl.is_instagram_url(url):
+            return
+        key = _canon_url(url) or url
+        if _reel_audio_preload_get(url):
+            return
+        t0 = time.time() - 2
+        raw_path = await asyncio.to_thread(
+            dl.download, url, None, True, None, None)
+        path = _resolve_actual_audio_path(raw_path, since_ts=t0)
+        if path and os.path.exists(path):
+            if len(_REEL_AUDIO_PRELOAD) >= _REEL_AUDIO_PRELOAD_MAX:
+                _REEL_AUDIO_PRELOAD.pop(next(iter(_REEL_AUDIO_PRELOAD)), None)
+            _REEL_AUDIO_PRELOAD[key] = path
+            print(f"[song-id] صدای ریلز پیش‌دانلود شد: {key[:50]}", flush=True)
+    except Exception as e:
+        print(f"[song-id] پیش‌دانلود صدا ناموفق: {type(e).__name__}", flush=True)
+
+
 async def _send_reel_instant(ctx, chat_id, msg, url, inf):
     """ریلز اینستا رو درجا با لینک مستقیم می‌فرسته — خود تلگرام فایل رو از
     CDN اینستا می‌کشه، سرور ما بایتی جابه‌جا نمی‌کنه. موفق → True."""
@@ -6316,6 +6386,12 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
             await msg.delete()
         except Exception:
             pass
+    try:
+        _pt = asyncio.create_task(_prefetch_reel_audio(url))
+        _PREFETCH_TASKS.add(_pt)
+        _pt.add_done_callback(_PREFETCH_TASKS.discard)
+    except Exception:
+        pass
     print(f"[ig] ارسال فوری ریلز انجام شد: {str(url)[:60]}", flush=True)
     try:
         return sent.video.file_id if sent and sent.video else True
@@ -7290,6 +7366,10 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             _saved_q = None
         if _saved_q:
             job["audio_quality"] = _saved_q
+        elif job.get("auto_picked"):
+            # آهنگی که بات خودش پیدا کرده (مثلاً از ریلز) نباید پشت سؤال
+            # کیفیت وایسه — سرعت مهم‌تره؛ دکمه‌ی «کیفیت دیگه» زیر آهنگ هست.
+            job["audio_quality"] = _music.DEFAULT_QUALITY
         elif queue_info is not None or (SESS.get(chat_id) or {}).get("mode") == "batch":
             job["audio_quality"] = _music.DEFAULT_QUALITY
         else:
@@ -7301,7 +7381,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 await prog_msg.edit_text(
                     "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
                     reply_markup=_music.quality_keyboard("hq", _hk))
-                job["audio_quality"] = await asyncio.wait_for(_fut, timeout=300)
+                job["audio_quality"] = await asyncio.wait_for(_fut, timeout=45)
             except Exception:
                 job["audio_quality"] = _music.DEFAULT_QUALITY
             finally:
