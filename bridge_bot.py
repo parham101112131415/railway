@@ -7280,6 +7280,24 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
             )
             return False
 
+        # فال‌بک خودکار جنسیس (دستور پرهام ۲۰۲۶-۱۲-۰۳: «باید هر آهنگی رو
+        # پیدا کنه»): هر سه منبع خودمون شکست خوردن → لینک ریلز رو می‌دیم
+        # جنسیس تا خودش شناسایی و استخراج کنه، به‌جای اینکه کاربر رو با
+        # پیام «نتونستم» تنها بذاریم. جنسیس با اکانت مالک کار می‌کنه، پس
+        # این فال‌بک فقط برای خود مالک فعاله.
+        if "instagram.com" in (url or "") and chat_id in (cfg.OWNER_ID or set()):
+            try:
+                await ctx.bot.send_message(
+                    chat_id, "⏳ سه منبع خودم نشد — میدمش به جنسیس، اون پیداش می‌کنه...")
+            except Exception:
+                pass
+            _gfid = await _harvest_reel_link_from_genesis(url)
+            if _gfid:
+                await _send_genesis_reel_song(
+                    ctx, chat_id, f"reel:{_reel_shortcode(url)}", _gfid)
+                return True
+            print("[song-id] جنسیس هم نتونست → پیام شکست نهایی", flush=True)
+
         SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
         await ctx.bot.send_message(
             chat_id,
