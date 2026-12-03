@@ -35,8 +35,13 @@ AUDD_API_TOKEN = os.environ.get("AUDD_API_TOKEN", "")
 ACR_HOST = os.environ.get("ACR_HOST", "identify-eu-west-1.acrcloud.com")
 ACR_ACCESS_KEY = os.environ.get("ACR_ACCESS_KEY", "")
 ACR_ACCESS_SECRET = os.environ.get("ACR_ACCESS_SECRET", "")
+# موتور کاور/ملودی ACR File Scanning (acr_fs.py) — توکن کنسول ACR، ساخته‌شده
+# در https://console.acrcloud.com/account#/developer (نه کلید/سکرت identify).
+# ACR_FS_CONTAINER_ID اختیاریه: اگه خالی باشه کد خودش کانتینر رو پیدا/می‌سازه.
+ACR_CONSOLE_TOKEN = os.environ.get("ACR_CONSOLE_TOKEN", "")
+ACR_FS_CONTAINER_ID = os.environ.get("ACR_FS_CONTAINER_ID", "")
 APIFY_API_TOKEN = os.environ.get("APIFY_API_TOKEN", "")
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "") or os.environ.get("MOVIE_GROQ_API_KEY", "")
 YOUTUBE_DATA_API_KEY = os.environ.get("YOUTUBE_DATA_API_KEY", "")
 YOUTUBE_SEARCH_API_KEY = os.environ.get("YOUTUBE_SEARCH_API_KEY", "")
 
