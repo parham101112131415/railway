@@ -3314,14 +3314,19 @@ def _instagram_embed_song_name(url):
     برمی‌گردونه (query, artist, title) یا None.
     """
     try:
-        import urllib.request as _ur
         if "instagram.com" not in (url or ""):
             return None
         embed_url = url.split("?")[0].rstrip("/") + "/embed/"
-        req = _ur.Request(embed_url, headers={
+        # از تونل (DL_PROXY) برو — درخواست مستقیم از آی‌پی دیتاسنتر رو
+        # اینستا ریست می‌کنه (درس ۲۰۲۶-۱۲-۰۳: embed با HTTPError می‌مرد).
+        import curl_cffi.requests as _cr
+        _px = os.environ.get("DL_PROXY", "").strip()
+        _proxies = {"http": _px, "https": _px} if _px else None
+        _s = _cr.Session(impersonate="chrome")
+        _resp = _s.get(embed_url, headers={
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-        })
-        raw = _ur.urlopen(req, timeout=15).read().decode("utf-8", "ignore")
+        }, proxies=_proxies, timeout=15)
+        raw = _resp.text
         m = re.search(
             r'music_attribution_info\\?":\{\\?"artist_name\\?":\\?"([^"\\]+)\\?",\\?"song_name\\?":\\?"([^"\\]+)\\?",\\?"uses_original_audio\\?":(true|false)',
             raw)
@@ -3539,12 +3544,12 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
             raw_path = await asyncio.to_thread(dl.download, url, None, True, None, None)
     except Exception as e:
         print(f"[song-id] دانلود صدا ناموفق: {e}", flush=True)
-        return None, None, None, None, False
+        return None, None, None, "download_error", False
     if not audio_path:
         audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
     if not audio_path:
         print(f"[song-id] دانلود صدا برای تشخیص چیزی نداد (raw_path={raw_path!r})", flush=True)
-        return None, None, None, None
+        return None, None, None, "download_error", False
     print(f"[song-id] صدا دانلود شد: {audio_path}", flush=True)
     if start_at > 0:
         # کاربر ثانیه‌ی شروع داده — فقط از همون‌جا به بعد (۳۰ ثانیه) تشخیص بده
@@ -7150,6 +7155,16 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
             )
             return True
 
+        if src == "download_error":
+            # صدا اصلاً دانلود نشد — پیام «سه منبع» دروغه، رک بگو دانلود خراب شد
+            SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
+            await ctx.bot.send_message(
+                chat_id,
+                "🎵 دانلود صدای این ریلز از اینستاگرام خراب شد (اتصال اینستا وسط کار قطع شد) — مشکل از تشخیص آهنگ نیست، هیچ صدایی دستم نرسید.\n\n"
+                "چند لحظه دیگه دوباره دکمهٔ «پیدا کردن آهنگ» رو بزن؛ یا اگه یه تکه از شعرش رو یادته بفرست تا از روی اون پیداش کنم 🔍",
+            )
+            return False
+
         SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
         await ctx.bot.send_message(
             chat_id,
@@ -9402,6 +9417,14 @@ async def button(update, ctx):
                 result_key="_music_results", update=update,
                 auto_pick=confident,
                 artist=audd_artist, title=audd_title,
+            )
+            return
+        if src == "download_error":
+            SESS.setdefault(chat_id, {})["awaiting_song_query"] = "ms"
+            await ctx.bot.send_message(
+                chat_id,
+                "🎵 دانلود صدای این ویدیو خراب شد (اتصال وسط کار قطع شد) — مشکل از تشخیص آهنگ نیست، هیچ صدایی دستم نرسید.\n\n"
+                "چند لحظه دیگه دوباره امتحان کن؛ یا اگه اسم آهنگ یا چند کلمه از شعرش رو می‌دونی بفرست تا جستجو کنم 🔍",
             )
             return
         SESS.setdefault(chat_id, {})["awaiting_song_query"] = "ms"
