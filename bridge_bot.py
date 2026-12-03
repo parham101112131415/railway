@@ -953,6 +953,15 @@ def _cache_lyrics_ref(artist, title, lyrics_text=None, raw=None):
 
 def _data_dir():
     """پوشه داده پایدار روی VPS."""
+    # اولویت با DATA_DIR محیطیه (روی ریلوی = والیوم /data که با ریدیپلوی
+    # نمی‌پره) — همون قراردادی که user_access.py هم ازش استفاده می‌کنه.
+    env_dir = os.environ.get("DATA_DIR")
+    if env_dir:
+        try:
+            os.makedirs(env_dir, exist_ok=True)
+            return env_dir
+        except Exception:
+            pass
     base = getattr(dl, "DOWNLOAD_DIR", None) or getattr(cfg, "DOWNLOAD_DIR", None)
     if not base or not isinstance(base, str):
         base = os.environ.get("DOWNLOAD_DIR", "/opt/bridge_bot/downloads")
