@@ -3321,12 +3321,25 @@ def _instagram_embed_song_name(url):
         # اینستا ریست می‌کنه (درس ۲۰۲۶-۱۲-۰۳: embed با HTTPError می‌مرد).
         import curl_cffi.requests as _cr
         _px = os.environ.get("DL_PROXY", "").strip()
-        _proxies = {"http": _px, "https": _px} if _px else None
         _s = _cr.Session(impersonate="chrome")
-        _resp = _s.get(embed_url, headers={
+        _hdr = {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-        }, proxies=_proxies, timeout=15)
-        raw = _resp.text
+        }
+        # اول مستقیم (تونل ریلوی مرده‌ست — مدرک ۲۰۲۶-۱۲-۰۳)، اگه نشد با پروکسی
+        raw = None
+        _last_exc = None
+        _tries = [None]
+        if _px:
+            _tries.append({"http": _px, "https": _px})
+        for _proxies in _tries:
+            try:
+                _resp = _s.get(embed_url, headers=_hdr, proxies=_proxies, timeout=15)
+                raw = _resp.text
+                break
+            except Exception as _e:
+                _last_exc = _e
+        if raw is None:
+            raise _last_exc if _last_exc else RuntimeError("embed fetch failed")
         m = re.search(
             r'music_attribution_info\\?":\{\\?"artist_name\\?":\\?"([^"\\]+)\\?",\\?"song_name\\?":\\?"([^"\\]+)\\?",\\?"uses_original_audio\\?":(true|false)',
             raw)
