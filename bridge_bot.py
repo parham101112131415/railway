@@ -1378,8 +1378,55 @@ def _google_translate_fa(text, max_chunk=450):
     return " ".join(out)
 
 
+def _groq_translate_sync(texts):
+    """ترجمه‌ی دسته‌ای EN→FA با Groq (gpt-oss-120b) — روون، طبیعی و محاوره‌ای.
+    برمی‌گردونه: لیست هم‌تعداد ورودی، یا None اگه ترجمه نشد."""
+    key = getattr(cfg, "GROQ_API_KEY", None) or os.environ.get("GROQ_API_KEY") \
+        or os.environ.get("MOVIE_GROQ_API_KEY")
+    if not key or not texts:
+        return None
+    import requests
+    out = []
+    batch_size = 30
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i:i + batch_size]
+        numbered = "\n".join(f"{j + 1}. {t}" for j, t in enumerate(batch))
+        prompt = (
+            "این خط‌های زیرنویس انگلیسی رو به فارسیِ روون، طبیعی و محاوره‌ای ترجمه کن؛ "
+            "جوری که یه آدم واقعاً حرف می‌زنه، نه ترجمه‌ی کتابی و ماشینی. "
+            "اصطلاحات فنی رو درست و جاافتاده بگو. فقط و فقط یه آرایه‌ی JSON از رشته‌ها برگردون، "
+            "دقیقاً به همون تعداد و همون ترتیب، بدون هیچ توضیح اضافه:\n\n" + numbered
+        )
+        got = None
+        for _attempt in range(2):
+            try:
+                r = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    json={"model": "openai/gpt-oss-120b",
+                          "messages": [{"role": "user", "content": prompt}],
+                          "temperature": 0.3},
+                    headers={"Authorization": f"Bearer {key}"},
+                    timeout=120,
+                )
+                data = r.json()
+                content = data["choices"][0]["message"]["content"].strip()
+                content = re.sub(r"^```(json)?|```$", "", content, flags=re.MULTILINE).strip()
+                arr = json.loads(content)
+                if isinstance(arr, list) and len(arr) == len(batch):
+                    got = [str(x).strip() for x in arr]
+                    break
+                print(f"[sub-tr] تعداد نامنطبق: {len(arr) if isinstance(arr, list) else '?'} به‌جای {len(batch)}", flush=True)
+            except Exception as e:
+                print(f"[sub-tr] خطای Groq: {type(e).__name__}: {e}", flush=True)
+        if got is None:
+            return None
+        out.extend(got)
+    return out
+
+
 def translate_sub_file_to_fa(path):
-    """فایل srt/vtt انگلیسی را به فارسی ترجمه و srt جدید می‌سازد."""
+    """فایل srt/vtt انگلیسی را با ترجمه‌ی روون (Groq) به srt فارسی تبدیل می‌کند.
+    اگه ترجمه نشد None برمی‌گردونه — دیگه فایل انگلیسی به اسم فارسی قالب نمی‌شه."""
     if not path or not os.path.exists(path):
         return None
     try:
@@ -1387,38 +1434,36 @@ def translate_sub_file_to_fa(path):
             raw = f.read()
     except Exception:
         return None
-    lines = raw.splitlines()
-    out_lines = []
-    i = 0
-    is_vtt = "WEBVTT" in raw[:20] or path.lower().endswith(".vtt")
-    while i < len(lines):
-        line = lines[i]
-        # تایم‌کد
-        if "-->" in line or (line.strip().isdigit() and not is_vtt):
-            out_lines.append(line)
-            i += 1
-            text_block = []
-            while i < len(lines) and lines[i].strip() and "-->" not in lines[i]:
-                if lines[i].strip() not in ("WEBVTT",) and not lines[i].startswith("NOTE"):
-                    text_block.append(re.sub(r"<[^>]+>", "", lines[i]).strip())
-                i += 1
-            joined = " ".join(t for t in text_block if t)
-            if joined:
-                fa = _google_translate_fa(joined)
-                out_lines.append(fa)
-            out_lines.append("")
+    # پارس کیوها: (تایم‌کد تمیز، متن)
+    cues = []
+    blocks = re.split(r"\n\s*\n", raw.replace("\r\n", "\n"))
+    tc_re = re.compile(
+        r"(\d{1,2}:\d{2}:\d{2}[.,]\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[.,]\d{3})")
+    for b in blocks:
+        blines = [ln for ln in b.split("\n") if ln.strip()]
+        ti = next((k for k, ln in enumerate(blines) if "-->" in ln), None)
+        if ti is None:
             continue
-        if line.startswith("WEBVTT") or line.startswith("NOTE") or not line.strip():
-            if not is_vtt or line.startswith("WEBVTT"):
-                out_lines.append(line)
-            i += 1
-            continue
-        i += 1
+        m = tc_re.search(blines[ti])
+        if m:
+            tcode = f"{m.group(1).replace('.', ',')} --> {m.group(2).replace('.', ',')}"
+        else:
+            tcode = blines[ti].strip().replace(".", ",")
+        text = " ".join(
+            re.sub(r"<[^>]+>", "", ln).strip()
+            for ln in blines[ti + 1:] if ln.strip())
+        if text:
+            cues.append((tcode, text))
+    if not cues:
+        return None
+    fa_texts = _groq_translate_sync([t for _, t in cues])
+    if not fa_texts or len(fa_texts) != len(cues):
+        return None
     out_path = os.path.splitext(path)[0] + ".fa.srt"
     try:
-        # خروجی srt ساده
         with open(out_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(out_lines))
+            for idx, ((tcode, _en), fa) in enumerate(zip(cues, fa_texts), 1):
+                f.write(f"{idx}\n{tcode}\n{fa}\n\n")
         return out_path if os.path.getsize(out_path) > 20 else None
     except Exception as e:
         print(f"[sub-tr] {e}", flush=True)
@@ -3004,6 +3049,21 @@ async def _acr_recognize(audio_path):
     return best
 
 
+def _acr_cover_identify(audio_path):
+    """موتور کاور/ملودی ACR File Scanning (acr_fs.py) — سینک؛ از
+    asyncio.to_thread صدا می‌شه. None یعنی توکن نیست / مچی نبود / خطا."""
+    try:
+        import acr_fs
+    except Exception as e:
+        print(f"[song-id] acr_fs ایمپورت نشد: {type(e).__name__}", flush=True)
+        return None
+    try:
+        return acr_fs.identify_file(audio_path)
+    except Exception as e:
+        print(f"[song-id] acr_fs خطا: {type(e).__name__}", flush=True)
+        return None
+
+
 async def _audd_recognize(audio_path, token):
     """تشخیص مقاوم‌تر آهنگ از چند پنجره‌ی هم‌پوشان با AudD."""
     import aiohttp
@@ -3536,11 +3596,13 @@ def _parse_time_token(text):
 async def identify_song_from_url(url, on_status=None, start_at=0.0):
     """
     صدای ویدیو رو فقط یک‌بار دانلود می‌کنه (نه دوبار مثل قبل) و به ترتیب امتحان
-    می‌کنه: ۱) اثرانگشت صدا با AudD (دقیق‌ترین، اگه AUDD_API_TOKEN ست باشه)
-    ۲) رونویسی متن/شعر و جستجو از روی اون.
+    می‌کنه: ۱) اثرانگشت صدا با AudD / Shazam / ACRCloud (موازی، با خروج
+    زودهنگام) ۲) موتور کاور/ملودی ACR File Scanning (فقط وقتی هر سه fail شدن)
+    ۳) رونویسی متن/شعر و جستجو از روی اون.
     on_status: تابع async اختیاری برای آپدیت پیام «در حال تشخیص...» بین مراحل.
     برمی‌گردونه (query, artist, title, source, confident) — source یکی از
-    "audd"/"lyrics"/None و confident یعنی تشخیص رو با اطمینان بالا می‌دونیم
+    "audd"/"shazam"/"acrcloud"/"acr_cover"/"instagram"/"lyrics"/"download_error"/None
+    و confident یعنی تشخیص رو با اطمینان بالا می‌دونیم
     (فقط وقتی AudD با score بالا تایید شده). وقتی confident=False هست،
     صدا‌زننده به‌جای دانلود مستقیم باید لیست کاندیدا نشون بده تا کاربر خودش
     انتخاب کنه (جلوگیری از دانلود آهنگ غلط مثل «Call My Name»).
@@ -3746,6 +3808,42 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 if not start_at:
                     _song_cache_set(url, result)
                 return result
+
+        # اولویت ۴: ACR File Scanning — موتور کاور/ملودی (engine 3).
+        # اثرانگشت روی نسخه‌های پردازش‌شده‌ی ریلز (اسلو، اسپیدآپ، فانک،
+        # ریمیکس) نمی‌خوره چون شکل موج عوض شده؛ ملودی همان آهنگه.
+        # فقط وقتی هر سه موتور بالا fail شدن اجرا می‌شه.
+        # قانون پرهام: نمره‌ی واقعی بالا (≥۷۰) → قبول فوری؛ ۴۰ تا ۷۰ →
+        # کاندیدا (کاربر خودش انتخاب می‌کنه)؛ زیر ۴۰ → رد.
+        if on_status:
+            try:
+                await on_status("🎵 اثرانگشت نخورد؛ دارم از روی ملودی پیداش می‌کنم...")
+            except Exception:
+                pass
+        try:
+            cover_res = await asyncio.wait_for(
+                asyncio.to_thread(_acr_cover_identify, audio_path), timeout=125)
+        except asyncio.TimeoutError:
+            print("[song-id] ACR cover تایم‌اوت شد", flush=True)
+            cover_res = None
+        except Exception as e:
+            print(f"[song-id] ACR cover خطا: {type(e).__name__}", flush=True)
+            cover_res = None
+        if cover_res:
+            title = (cover_res.get("title") or "").strip()
+            artist = (cover_res.get("artist") or "").strip()
+            if title:
+                query = f"{artist} {title}".strip() if artist else title
+                _cscore = float(cover_res.get("score") or 0)
+                confident = _cscore >= 70
+                print(f"[song-id] ACR cover → {artist} - {title} "
+                      f"(score={_cscore:.0f}, confident={confident})", flush=True)
+                if _cscore >= 40:
+                    result = (query, artist, title, "acr_cover", confident)
+                    if not start_at:
+                        _song_cache_set(url, result)
+                    return result
+                print("[song-id] ACR cover نمره‌ی خیلی پایین → رد شد", flush=True)
 
         # مرحله ۲: رونویسی متن/شعر (STT) و جستجو از روی اون.
         # چون STT (مخصوصاً فارسی) ممکنه خروجی کثیف بده، اینجا هرگز quiet
@@ -5317,16 +5415,9 @@ async def handle_link(update, ctx):
         pending = s0.pop("awaiting_clip")
         low = text.strip().lower()
         if low in ("no", "n", "خیر", "نه", "کل", "full", "-"):
-            # بعد از بازه → منوی زیرنویس
-            if len(pending) == 1 and not pending[0].get("is_audio"):
-                s0["_pending_job"] = pending[0]
-                await update.message.reply_text(
-                    "💬 زیرنویس چطور باشه؟",
-                    reply_markup=build_subs_kb(pending[0].get("inf") or {}),
-                )
-            else:
-                for job in pending:
-                    await finalize_job(update, ctx, job)
+            # زیرنویس دیگه جدا پرسیده نمی‌شه — انتخابش توی همون منوی کیفیته
+            for job in pending:
+                await finalize_job(update, ctx, job)
             return
         rng = parse_clip_range(text)
         if not rng:
@@ -5341,15 +5432,9 @@ async def handle_link(update, ctx):
             return
         for job in pending:
             job["section"] = rng
-        if len(pending) == 1 and not pending[0].get("is_audio"):
-            s0["_pending_job"] = pending[0]
-            await update.message.reply_text(
-                "💬 زیرنویس چطور باشه؟",
-                reply_markup=build_subs_kb(pending[0].get("inf") or {}),
-            )
-        else:
-            for job in pending:
-                await finalize_job(update, ctx, job)
+        # زیرنویس دیگه جدا پرسیده نمی‌شه — انتخابش توی همون منوی کیفیته
+        for job in pending:
+            await finalize_job(update, ctx, job)
         return
 
     # اگه منتظر بودیم کاربر خودش اسم آهنگ/تکه‌شعر رو دستی بفرسته
@@ -7280,28 +7365,16 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
             )
             return False
 
-        # فال‌بک خودکار جنسیس (دستور پرهام ۲۰۲۶-۱۲-۰۳: «باید هر آهنگی رو
-        # پیدا کنه»): هر سه منبع خودمون شکست خوردن → لینک ریلز رو می‌دیم
-        # جنسیس تا خودش شناسایی و استخراج کنه، به‌جای اینکه کاربر رو با
-        # پیام «نتونستم» تنها بذاریم. جنسیس با اکانت مالک کار می‌کنه، پس
-        # این فال‌بک فقط برای خود مالک فعاله.
-        if "instagram.com" in (url or "") and chat_id in (cfg.OWNER_ID or set()):
-            try:
-                await ctx.bot.send_message(
-                    chat_id, "⏳ سه منبع خودم نشد — میدمش به جنسیس، اون پیداش می‌کنه...")
-            except Exception:
-                pass
-            _gfid = await _harvest_reel_link_from_genesis(url)
-            if _gfid:
-                await _send_genesis_reel_song(
-                    ctx, chat_id, f"reel:{_reel_shortcode(url)}", _gfid)
-                return True
-            print("[song-id] جنسیس هم نتونست → پیام شکست نهایی", flush=True)
+        # فال‌بک خودکار جنسیس حذف شد (۲۰۲۶-۱۲-۰۳، دستور پرهام: «خودش باید
+        # پیدا کنه — بده به جنسیس به چه درد من می‌خوره»). بات فقط با
+        # موتورهای خودش (AudD / Shazam / ACR / کاور ملودی) شناسایی می‌کنه؛
+        # مسیر دستی جنسیس (دکمهٔ «❌ این نیست؟ از جنسیس بیار») سر جاشه و
+        # فقط وقتی خود کاربر بزندش اجرا می‌شه.
 
         SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
         await ctx.bot.send_message(
             chat_id,
-            "🎵 از هیچ‌کدوم از سه منبع (AudD، شزام، ACRCloud) نتونستم آهنگ رو تشخیص بدم.\n\n"
+            "🎵 از هیچ‌کدوم از چهار منبع (AudD، شزام، ACRCloud، کاور ملودی) نتونستم آهنگ رو تشخیص بدم.\n\n"
             "برای پیدا کردنش می‌تونی خودت از لینک‌های زیر جستجو کنی:\n"
             "🔎 یوتیوب: https://www.youtube.com/results?search_query=\n"
             "🟢 اسپاتیفای: https://open.spotify.com/search/\n\n"
@@ -7745,6 +7818,10 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 fa_sub = await asyncio.to_thread(translate_sub_file_to_fa, sub_file)
                 if fa_sub:
                     sub_file = fa_sub
+                else:
+                    # ترجمه نشد — فایل انگلیسی رو به اسم زیرنویس فارسی نمی‌فرستیم
+                    print("[sub-tr] ترجمه ناموفق — زیرنویس کنار می‌ره", flush=True)
+                    sub_file = None
             if job.get("burn_subs") and sub_file:
                 try:
                     await prog_msg.edit_text("🔥 چسباندن زیرنویس فارسی روی ویدیو...")
@@ -7773,6 +7850,13 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     print(f"[soft-sub] send failed: {e}", flush=True)
             elif not sub_file and (job.get("burn_subs") or job.get("soft_subs")):
                 print("[sub] فایل زیرنویس کنار ویدیو پیدا نشد", flush=True)
+                try:
+                    await ctx.bot.send_message(
+                        chat_id,
+                        "⚠️ زیرنویس فارسیِ این ویدیو آماده نشد (یا زیرنویس نداشت یا ترجمه‌ش نشد) — ویدیو بدون زیرنویس میاد.",
+                    )
+                except Exception:
+                    pass
 
         # فشرده‌سازی هوشمند
         if path and job.get("compress") and not job.get("is_audio"):
@@ -8625,16 +8709,9 @@ async def button(update, ctx):
             await q.message.delete()
         except Exception:
             pass
-        if len(pending) == 1 and not pending[0].get("is_audio"):
-            SESS.setdefault(chat_id, {})["_pending_job"] = pending[0]
-            await ctx.bot.send_message(
-                chat_id,
-                "💬 زیرنویس چطور باشه؟",
-                reply_markup=build_subs_kb(pending[0].get("inf") or {}),
-            )
-        else:
-            for job in pending:
-                await finalize_job(update, ctx, job)
+        # زیرنویس دیگه جدا پرسیده نمی‌شه — انتخابش توی همون منوی کیفیته
+        for job in pending:
+            await finalize_job(update, ctx, job)
         return
 
     # ─── ساخت لینک موقت ───
@@ -8906,9 +8983,12 @@ async def button(update, ctx):
         jobs = []
         auto = (inf or {}).get("automatic_captions") or {}
         man = (inf or {}).get("subtitles") or {}
-        all_langs = list(man.keys()) + list(auto.keys())
-        fa_lang = next((L for L in all_langs if L.startswith("fa")), None)
-        en_lang = next((L for L in all_langs if L.startswith("en")), None)
+        # فارسی فقط وقتی «موجود» حساب می‌شه که زیرنویس دستیِ سازنده باشه؛
+        # فارسیِ خودکارِ یوتیوب ترجمه‌ی ماشینیِ اشغاله (دستور پرهام ۲۰۲۶-۱۲-۰۴).
+        # وگرنه از انگلیسی (اول دستی، بعد خودکار) با ترجمه‌ی روون ساخته می‌شه.
+        fa_lang = next((L for L in man.keys() if L.startswith("fa")), None)
+        en_lang = next((L for L in man.keys() if L.startswith("en")), None) \
+            or next((L for L in auto.keys() if L.startswith("en")), None)
 
         # فلگ‌های مشترک روی همه جاب‌های این انتخاب
         want_soft = "subs_soft" in sel
@@ -8926,7 +9006,7 @@ async def button(update, ctx):
             else:
                 job["fmt"] = key
             if want_soft or want_burn:
-                job["sub_lang"] = fa_lang or en_lang or "fa"
+                job["sub_lang"] = fa_lang or en_lang
                 job["translate_fa"] = not bool(fa_lang)
                 job["soft_subs"] = want_soft
                 job["burn_subs"] = want_burn
@@ -8941,7 +9021,7 @@ async def button(update, ctx):
         if not jobs and (want_soft or want_burn or want_compress):
             job = {"url": base_url, "inf": inf, "fmt": None, "is_audio": False}
             if want_soft or want_burn:
-                job["sub_lang"] = fa_lang or en_lang or "fa"
+                job["sub_lang"] = fa_lang or en_lang
                 job["translate_fa"] = not bool(fa_lang)
                 job["soft_subs"] = want_soft
                 job["burn_subs"] = want_burn
@@ -9057,12 +9137,8 @@ async def button(update, ctx):
                 ]),
             )
             return
-        SESS[chat_id]["_pending_job"] = job
-        await ctx.bot.send_message(
-            chat_id,
-            "💬 زیرنویس چطور باشه؟",
-            reply_markup=build_subs_kb(inf or {}),
-        )
+        # زیرنویس دیگه جدا پرسیده نمی‌شه — انتخابش توی همون منوی کیفیته
+        await finalize_job(update, ctx, job)
         return
 
     # ─── انتخاب از پلی‌لیست ───
