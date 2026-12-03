@@ -170,14 +170,17 @@ def _ig_route_bases(url, cap_retries=False):
 
     if is_tiktok_url(url):
         return [
-            _mk(None, False, True),    # بدون کوکی + پروکسی
             _mk(None, False, False),   # بدون کوکی، مستقیم
+            _mk(None, False, True),    # بدون کوکی + پروکسی
         ]
+    # ترتیب بر اساس مدرک زندهٔ ۲۰۲۶-۱۲-۰۳: تونل روی ریلوی ترافیک رد نمی‌کنه
+    # و هر دو مسیر پروکسی با curl 35 مُردن (~۲۶ ثانیه سوخت) تا مسیر مستقیم
+    # با کوکی توی ~۲ ثانیه گرفت. پس مستقیم اول، پروکسی فالبک آخر.
     return [
-        _mk(INSTA_COOKIES, True, True),    # کوکی + پروکسی (رفتار قبلی)
-        _mk(None, False, True),            # بدون کوکی + پروکسی
-        _mk(INSTA_COOKIES, True, False),   # کوکی، مستقیم
+        _mk(INSTA_COOKIES, True, False),   # کوکی، مستقیم (برندهٔ تست زنده)
         _mk(None, False, False),           # بدون کوکی، مستقیم
+        _mk(INSTA_COOKIES, True, True),    # کوکی + پروکسی
+        _mk(None, False, True),            # بدون کوکی + پروکسی
     ]
 
 
