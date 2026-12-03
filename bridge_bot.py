@@ -3068,17 +3068,19 @@ async def _audd_recognize(audio_path, token):
                 data = {}
             result = (data or {}).get("result")
             if isinstance(result, dict) and (result.get("title") or "").strip():
-                # تصحیح تجربی (۲۰۲۶-۱۰-۲۹): AudD در پاسخ تشخیص اصلاً فیلد score
-                # نمی‌فرسته — یا match می‌ده یا result خالی. قبلاً نبودِ score
-                # به‌صورت ۰٫۰ خونده می‌شد و گیت ۰٫۷ پایین‌دست همه‌ی matchهای
-                # AudD رو دور می‌ریخت. حالا نبودِ score یعنی «match قطعی خودِ
-                # سرویس» و ۱٫۰ حساب می‌شه؛ اگه روزی score واقعی بفرسته، همون
-                # مقدار خودش ملاک گیت‌های پایین‌دست می‌مونه.
+                # قانون پرهام (۲۰۲۶-۱۲-۰۳): نمره‌ی واقعی بالا → قبول فوری؛
+                # نمره پایین یا نبودِ نمره → سخت‌گیری (اجماع چند پنجره).
+                # AudD معمولاً اصلاً فیلد score نمی‌فرسته؛ قبلاً نبودِ score
+                # به‌صورت ۱٫۰ جعل می‌شد و هر تک‌مچ کاذبی (مثل Busy Body روی
+                # ریلز Subtronics) «مطمئن» قبول می‌شد. از حالا نمره صادقانه
+                # نگه داشته می‌شه: نبودِ score یعنی score=0 و _score_real=False
+                # و قبول فقط با نمره‌ی واقعی ≥۰٫۷ یا اجماع ≥۲ پنجره ممکنه.
                 _raw_score = result.get("score")
                 try:
-                    result["score"] = float(_raw_score) if _raw_score is not None else 1.0
+                    result["score"] = float(_raw_score) if _raw_score is not None else 0.0
                 except Exception:
-                    result["score"] = 1.0
+                    result["score"] = 0.0
+                result["_score_real"] = _raw_score is not None
                 _sc_disp = f"{result['score']:.2f}" if _raw_score is not None else "n/a"
                 print(f"[audd] window ss={start:.1f}s → {result.get('artist')} - {result.get('title')} (score={_sc_disp})", flush=True)
                 return result
@@ -3122,31 +3124,35 @@ async def _audd_recognize(audio_path, token):
     counts = Counter(key(h) for h in hits)
     ranked = counts.most_common()
 
-    # 2+ پنجره‌ی یکسان = اطمینان بالا. ولی فقط اگه score (اطمینان AudD) هم
-    # قابل‌قبول باشه؛ در غیر این صورت این تشخیص احتمالاً غلطه (مخصوصاً برای
-    # آهنگای فانک/بی‌کلام/ادیت‌شده که fingerprint ضعیفی دارن).
+    # 2+ پنجره‌ی یکسان = اجماع، و اجماع خودش مسیر سخت‌گیرانه‌ی قبول است.
+    # تنها استثنا: اگه AudD نمره‌ی واقعی فرستاده و همه‌ی نمره‌های واقعیِ اون
+    # آهنگ زیر ۰٫۷ بودن، یعنی خود سرویس هم مطمئن نیست → رد.
     AUDD_MIN_SCORE = 0.7
     if ranked and ranked[0][1] >= 2:
         best = ranked[0][0]
         best_hits = [h for h in hits if key(h) == best]
-        best_scores = [h.get("score", 0.0) for h in best_hits]
-        best_score = max(best_scores) if best_scores else 0.0
-        if best_score < AUDD_MIN_SCORE:
-            print(f"[audd] رد شد (score پایین {best_score:.2f} < {AUDD_MIN_SCORE}): {best_hits[0].get('artist')} - {best_hits[0].get('title')}", flush=True)
+        real_scores = [h.get("score", 0.0) for h in best_hits if h.get("_score_real")]
+        if real_scores and max(real_scores) < AUDD_MIN_SCORE:
+            print(f"[audd] رد شد (score واقعی پایین {max(real_scores):.2f} < {AUDD_MIN_SCORE}): {best_hits[0].get('artist')} - {best_hits[0].get('title')}", flush=True)
             return None
         for h in best_hits:
             if key(h) == best:
+                h["votes"] = ranked[0][1]
                 print(f"[audd] confirmed {ranked[0][1]}/{len(hits)} → {h.get('artist')} - {h.get('title')}", flush=True)
                 return h
 
-    # یک match تنها هم معتبر است؛ ولی فقط اگر score (اطمینان AudD) بالا باشه،
-    # وگرنه کاذب‌مثبتِ محتمل است (مخصوصاً ریلزهای ادیت‌شده/فانک/بی‌کلام).
+    # تک‌مچ فقط وقتی قبول است که نمره‌ی واقعی و بالا داشته باشد (قانون
+    # پرهام: نمره بالا → قبول درجا). تک‌مچِ بی‌نمره دقیقاً همان false-positive
+    # کلاسیک است (Busy Body روی ریلز Subtronics، ۲۰۲۶-۱۲-۰۳) → رد می‌شود تا
+    # بقیه‌ی موتورها نظر بدهند و اگر هیچ‌کدام تأیید نکردند، کار به حدس کور
+    # نرسد.
     if len(hits) == 1:
         h = hits[0]
-        if h.get("score", 0.0) >= 0.7:
-            print(f"[audd] single match → {h.get('artist')} - {h.get('title')}", flush=True)
+        if h.get("_score_real") and h.get("score", 0.0) >= AUDD_MIN_SCORE:
+            h["votes"] = 1
+            print(f"[audd] single match با نمره‌ی واقعی بالا ({h.get('score', 0.0):.2f}) → {h.get('artist')} - {h.get('title')}", flush=True)
             return h
-        print(f"[audd] single match با score پایین ({h.get('score', 0.0):.2f}) رد شد", flush=True)
+        print(f"[audd] single match بدون نمره‌ی واقعی بالا رد شد (جلوگیری از false-positive): {h.get('artist')} - {h.get('title')}", flush=True)
         return None
 
     # اگر نتایج متناقض بودند، قبل از رأی‌گیری ساده یک نکته‌ی مهم را چک می‌کنیم:
@@ -3173,14 +3179,16 @@ async def _audd_recognize(audio_path, token):
             if tail_n >= 2:
                 chosen = next(h for h in reversed(tail_hits) if key(h) == tail_best_key)
                 print(f"[audd] tail confirmed {tail_n}/{len(tail_hits)} → {chosen.get('artist')} - {chosen.get('title')}", flush=True)
-                if chosen.get("score", 0.0) < AUDD_MIN_SCORE:
-                    print(f"[audd] tail confirmed ولی score پایین ({chosen.get('score', 0.0):.2f}) → رد شد", flush=True)
+                if chosen.get("_score_real") and chosen.get("score", 0.0) < AUDD_MIN_SCORE:
+                    print(f"[audd] tail confirmed ولی score واقعی پایین ({chosen.get('score', 0.0):.2f}) → رد شد", flush=True)
                     return None
+                chosen["votes"] = tail_n
                 return chosen
             # اگر فقط یک پنجره‌ی انتهایی جواب داد ولی همان نتیجه یکی از کاندیدهای
             # قبلی هم هست، آن را به‌عنوان تأیید مستقل در نظر می‌گیریم.
             if len(tail_hits) == 1 and key(tail_hits[0]) in counts:
                 chosen = tail_hits[0]
+                chosen["votes"] = 2
                 print(f"[audd] tail tie-break → {chosen.get('artist')} - {chosen.get('title')}", flush=True)
                 return chosen
 
@@ -3190,7 +3198,9 @@ async def _audd_recognize(audio_path, token):
         verify = await one_window(center_start, verify_dur)
         if verify and key(verify) in counts:
             print(f"[audd] center verification → {verify.get('artist')} - {verify.get('title')}", flush=True)
-            return next(h for h in hits if key(h) == key(verify))
+            _vh = next(h for h in hits if key(h) == key(verify))
+            _vh["votes"] = 2
+            return _vh
 
     print(f"[audd] ambiguous: {len(hits)} hits / {len(counts)} different results → lyrics fallback", flush=True)
     return None
@@ -3659,8 +3669,13 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
             if "audd" not in _eng_res:
                 return False
             _a = _eng_res["audd"]
-            if _a and (_a.get("title") or "").strip() \
-                    and float(_a.get("score") or 0) >= 0.7:
+            # قانون پرهام: نمره‌ی واقعی بالا → تصمیم فوری؛ وگرنه فقط اجماع
+            # (≥۲ پنجره) حق تصمیم فوری دارد. تک‌مچِ بی‌نمره دیگر اینجا رد
+            # نمی‌شود چون _audd_recognize خودش آن را برنمی‌گرداند.
+            if _a and (_a.get("title") or "").strip() and (
+                    int(_a.get("votes") or 0) >= 2
+                    or (bool(_a.get("_score_real"))
+                        and float(_a.get("score") or 0) >= 0.7)):
                 return True
             if "shazam" not in _eng_res:
                 return False
@@ -3696,8 +3711,10 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 low = (title + " " + artist).lower()
                 if any(w in low for w in ("remix", "mix", "edit", "bootleg", "funk", "sped up", "slowed")):
                     query = f"{query} official audio"
-                confident = audd_score >= 0.7
-                print(f"[song-id] AudD confident={confident} (score={audd_score:.2f})", flush=True)
+                confident = bool(
+                    (audd_res.get("_score_real") and audd_score >= 0.7)
+                    or int(audd_res.get("votes") or 0) >= 2)
+                print(f"[song-id] AudD confident={confident} (score={audd_score:.2f}, real={bool(audd_res.get('_score_real'))}, votes={int(audd_res.get('votes') or 0)})", flush=True)
                 if confident:
                     result = (query, artist, title, "audd", True)
                     if not start_at:
