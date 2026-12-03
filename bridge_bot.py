@@ -1400,15 +1400,20 @@ def _groq_translate_sync(texts):
         got = None
         for _attempt in range(2):
             try:
+                _model = "openai/gpt-oss-120b" if _attempt == 0 else "llama-3.3-70b-versatile"
                 r = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
-                    json={"model": "openai/gpt-oss-120b",
+                    json={"model": _model,
                           "messages": [{"role": "user", "content": prompt}],
                           "temperature": 0.3},
                     headers={"Authorization": f"Bearer {key}"},
                     timeout=120,
                 )
                 data = r.json()
+                if "choices" not in data:
+                    _err = (data.get("error") or {}).get("message") or str(data)[:200]
+                    print(f"[sub-tr] Groq status={r.status_code} model={_model} err={_err}", flush=True)
+                    continue
                 content = data["choices"][0]["message"]["content"].strip()
                 content = re.sub(r"^```(json)?|```$", "", content, flags=re.MULTILINE).strip()
                 arr = json.loads(content)
