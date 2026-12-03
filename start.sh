@@ -59,7 +59,13 @@ fi
 # ادامه می‌ده.
 if [ -f /app/xray-client.json ] && command -v xray >/dev/null 2>&1; then
     echo "[start] راه‌اندازی تونل Xray روی 127.0.0.1:10810 ..."
-    xray run -c /app/xray-client.json >>/tmp/xray.log 2>&1 &
+    # سوپرویژن: اگه Xray وسط کار بمیره، خودش برمی‌گرده (قبلاً یه بار بالا
+    # می‌اومد و مرگش تا ریدیپلوی بعدی بی‌صدا می‌موند).
+    ( while true; do
+        xray run -c /app/xray-client.json >>/tmp/xray.log 2>&1
+        echo "[start] Xray خارج شد — ۳ ثانیه دیگه ری‌استارت" >>/tmp/xray.log
+        sleep 3
+      done ) &
     for i in $(seq 1 15); do
         if (echo > /dev/tcp/127.0.0.1/10810) 2>/dev/null; then
             export DL_PROXY="socks5://127.0.0.1:10810"
@@ -71,6 +77,22 @@ if [ -f /app/xray-client.json ] && command -v xray >/dev/null 2>&1; then
         fi
         sleep 1
     done
+    # تست واقعی تونل: پورتِ باز یعنی Xray زنده‌ست، نه اینکه ترافیک رد
+    # می‌شه (درس ۲۰۲۶-۱۲-۰۳: پورت باز بود ولی دانلود اینستا reset می‌شد).
+    if [ -n "$DL_PROXY" ]; then
+        for i in $(seq 1 6); do
+            _exit_ip=$(curl -s --max-time 10 --socks5-hostname 127.0.0.1:10810 https://api.ipify.org 2>/dev/null)
+            if [ -n "$_exit_ip" ]; then
+                echo "[start] تست واقعی تونل OK ✅ — آی‌پی خروجی: $_exit_ip"
+                break
+            fi
+            if [ "$i" = "6" ]; then
+                echo "[start] ⚠️ تست واقعی تونل FAIL شد — پورت بازه ولی ترافیک رد نمی‌شه. دم لاگ Xray:"
+                tail -5 /tmp/xray.log || true
+            fi
+            sleep 5
+        done
+    fi
 fi
 
 # سرور توکن PO (bgutil 2.0.2، Node) برای yt-dlp روی 127.0.0.1:4416 —
