@@ -1380,16 +1380,25 @@ def _google_translate_fa(text, max_chunk=450):
 
 def _groq_translate_sync(texts):
     """ترجمه‌ی دسته‌ای EN→FA با Groq (gpt-oss-120b) — روون، طبیعی و محاوره‌ای.
-    برمی‌گردونه: لیست هم‌تعداد ورودی، یا None اگه ترجمه نشد."""
+    برمی‌گردونه: لیست هم‌تعداد ورودی، یا None اگه ترجمه نشد.
+    مقاوم: بچی که تعدادش ناهماهنگ برگرده یا خطا بده، نصف می‌شه و دوباره تلاش
+    می‌شه تا سطح تک‌خط؛ روی 429 دقیقاً به اندازه‌ی «try again in» مکث می‌کنه،
+    و بین بچ‌ها آهسته می‌ره تا سقف 8000 توکن‌در دقیقه‌ی کلید رایگان پر نشه."""
     key = getattr(cfg, "GROQ_API_KEY", None) or os.environ.get("GROQ_API_KEY") \
         or os.environ.get("MOVIE_GROQ_API_KEY")
     if not key or not texts:
         return None
     import requests
-    out = []
-    batch_size = 30
-    for i in range(0, len(texts), batch_size):
-        batch = texts[i:i + batch_size]
+    import time as _time
+
+    def _wait_from_err(msg):
+        m = re.search(r"try again in ([\d.]+)s", msg or "")
+        try:
+            return float(m.group(1)) + 3 if m else 20.0
+        except Exception:
+            return 20.0
+
+    def _ask(batch):
         numbered = "\n".join(f"{j + 1}. {t}" for j, t in enumerate(batch))
         prompt = (
             "این خط‌های زیرنویس انگلیسی رو به فارسیِ روون، طبیعی و محاوره‌ای ترجمه کن؛ "
@@ -1397,35 +1406,96 @@ def _groq_translate_sync(texts):
             "اصطلاحات فنی رو درست و جاافتاده بگو. فقط و فقط یه آرایه‌ی JSON از رشته‌ها برگردون، "
             "دقیقاً به همون تعداد و همون ترتیب، بدون هیچ توضیح اضافه:\n\n" + numbered
         )
-        got = None
-        for _attempt in range(2):
+        try:
+            r = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                json={"model": "openai/gpt-oss-120b",
+                      "messages": [{"role": "user", "content": prompt}],
+                      "temperature": 0.3},
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=120,
+            )
+        except Exception as e:
+            print(f"[sub-tr] خطای Groq: {type(e).__name__}: {e}", flush=True)
+            return None
+        try:
+            data = r.json()
+        except Exception:
+            print(f"[sub-tr] Groq status={r.status_code} پاسخ نامعتبر", flush=True)
+            return None
+        if "choices" not in data:
+            _err = (data.get("error") or {}).get("message") or str(data)[:200]
+            print(f"[sub-tr] Groq status={r.status_code} err={_err}", flush=True)
+            if r.status_code == 429:
+                _time.sleep(_wait_from_err(_err))
+            return None
+        content = data["choices"][0]["message"]["content"].strip()
+        content = re.sub(r"^```(json)?|```$", "", content, flags=re.MULTILINE).strip()
+        m = re.search(r"\[.*\]", content, flags=re.DOTALL)
+        if m:
+            content = m.group(0)
+        try:
+            arr = json.loads(content)
+        except Exception:
+            print("[sub-tr] JSON نامعتبر از Groq", flush=True)
+            return None
+        if isinstance(arr, list) and len(arr) == len(batch):
+            return [str(x).strip() for x in arr]
+        print(f"[sub-tr] تعداد نامنطبق: {len(arr) if isinstance(arr, list) else '?'} به‌جای {len(batch)}", flush=True)
+        return None
+
+    def _one(text):
+        for _ in range(3):
             try:
-                _model = "openai/gpt-oss-120b" if _attempt == 0 else "llama-3.3-70b-versatile"
                 r = requests.post(
                     "https://api.groq.com/openai/v1/chat/completions",
-                    json={"model": _model,
-                          "messages": [{"role": "user", "content": prompt}],
+                    json={"model": "openai/gpt-oss-120b",
+                          "messages": [{"role": "user", "content":
+                                        "این خط زیرنویس انگلیسی رو به فارسیِ روون و محاوره‌ای ترجمه کن. فقط خود ترجمه رو بنویس، بدون هیچ توضیح اضافه:\n" + text}],
                           "temperature": 0.3},
                     headers={"Authorization": f"Bearer {key}"},
                     timeout=120,
                 )
                 data = r.json()
-                if "choices" not in data:
-                    _err = (data.get("error") or {}).get("message") or str(data)[:200]
-                    print(f"[sub-tr] Groq status={r.status_code} model={_model} err={_err}", flush=True)
+                if "choices" in data:
+                    out = data["choices"][0]["message"]["content"].strip()
+                    if out:
+                        return out
+                _err = (data.get("error") or {}).get("message") or ""
+                if r.status_code == 429:
+                    _time.sleep(_wait_from_err(_err))
                     continue
-                content = data["choices"][0]["message"]["content"].strip()
-                content = re.sub(r"^```(json)?|```$", "", content, flags=re.MULTILINE).strip()
-                arr = json.loads(content)
-                if isinstance(arr, list) and len(arr) == len(batch):
-                    got = [str(x).strip() for x in arr]
-                    break
-                print(f"[sub-tr] تعداد نامنطبق: {len(arr) if isinstance(arr, list) else '?'} به‌جای {len(batch)}", flush=True)
+                return None
             except Exception as e:
-                print(f"[sub-tr] خطای Groq: {type(e).__name__}: {e}", flush=True)
+                print(f"[sub-tr] خطای تک‌خط: {type(e).__name__}", flush=True)
+                return None
+        return None
+
+    def _do(batch):
+        for _ in range(4):
+            got = _ask(batch)
+            if got is not None:
+                return got
+        if len(batch) == 1:
+            one = _one(batch[0])
+            return [one] if one else None
+        mid = len(batch) // 2
+        left = _do(batch[:mid])
+        if left is None:
+            return None
+        right = _do(batch[mid:])
+        if right is None:
+            return None
+        return left + right
+
+    out = []
+    batch_size = 15
+    for i in range(0, len(texts), batch_size):
+        got = _do(texts[i:i + batch_size])
         if got is None:
             return None
         out.extend(got)
+        _time.sleep(6)
     return out
 
 
