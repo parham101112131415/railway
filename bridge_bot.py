@@ -7583,6 +7583,52 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             except Exception:
                 pass
 
+    # فقط زیرنویس: کاربر فقط فایل زیرنویس رو تیک زده — ویدیو دانلود نمی‌شه،
+    # فقط ترک زیرنویس گرفته/ترجمه و همون فایل تنها فرستاده می‌شه.
+    if job.get("subs_only"):
+        try:
+            await prog_msg.edit_text("📄 گرفتن زیرنویس...")
+            sub_path = await asyncio.to_thread(
+                dl.download_subtitles_only, url, job.get("sub_lang"))
+            if sub_path and job.get("translate_fa"):
+                try:
+                    await prog_msg.edit_text("🌐 ترجمه زیرنویس به فارسی...")
+                except Exception:
+                    pass
+                fa_sub = await asyncio.to_thread(translate_sub_file_to_fa, sub_path)
+                if fa_sub:
+                    sub_path = fa_sub
+                else:
+                    print("[subs-only] ترجمه ناموفق — فایل انگلیسی فرستاده نمی‌شه", flush=True)
+                    sub_path = None
+            if sub_path and os.path.exists(sub_path):
+                try:
+                    with open(sub_path, "rb") as sf:
+                        await ctx.bot.send_document(
+                            chat_id, document=sf,
+                            caption="📄 زیرنویس — تو پلیر روشن/خاموشش کن",
+                            filename=os.path.basename(sub_path) if sub_path.endswith(".srt") else "subs_fa.srt",
+                        )
+                    try:
+                        await prog_msg.edit_text("✅ زیرنویس آماده شد")
+                    except Exception:
+                        pass
+                except Exception as e:
+                    print(f"[subs-only] ارسال ناموفق: {e}", flush=True)
+                    try:
+                        await prog_msg.edit_text(f"❌ ارسال زیرنویس ناموفق بود: {e}")
+                    except Exception:
+                        pass
+            else:
+                try:
+                    await prog_msg.edit_text(
+                        "⚠️ زیرنویس فارسیِ این ویدیو آماده نشد (یا زیرنویس نداشت یا ترجمه‌ش نشد).")
+                except Exception:
+                    pass
+        finally:
+            CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+        return None
+
     state = {"done": False, "downloaded": 0, "total": 0, "speed": 0, "eta": 0}
 
     def _eta_str(sec):
@@ -9092,8 +9138,18 @@ async def button(update, ctx):
                 job["send_to_telegram"] = True
                 job["ig_kind"] = "song" if job["is_audio"] else "reel"
             jobs.append(job)
-        # اگه فقط فلگ زیرنویس/فشرده بدون کیفیت — بهترین + فلگ
-        if not jobs and (want_soft or want_burn or want_compress):
+        # فقط «زیرنویس فایل جدا» بدون کیفیت و بدون چسبیده: کاربر فقط زیرنویس
+        # رو خواسته — ویدیو اصلاً دانلود نمی‌شه (دستور پرهام ۲۰۲۶-۱۲-۰۴:
+        # فقط همونایی که تیک خوردن باید دانلود بشن).
+        if not jobs and want_soft and not want_burn and not want_compress:
+            job = {"url": base_url, "inf": inf, "fmt": None, "is_audio": False,
+                   "subs_only": True, "soft_subs": True,
+                   "sub_lang": fa_lang or en_lang,
+                   "translate_fa": not bool(fa_lang)}
+            jobs.append(job)
+        # اگه فقط فلگ چسبیده/فشرده بدون کیفیت — بهترین + فلگ (چسبیده بدون
+        # ویدیو معنی نداره؛ خود انتخابش ویدیو رو لازم داره)
+        elif not jobs and (want_burn or want_compress):
             job = {"url": base_url, "inf": inf, "fmt": None, "is_audio": False}
             if want_soft or want_burn:
                 job["sub_lang"] = fa_lang or en_lang
@@ -9123,7 +9179,7 @@ async def button(update, ctx):
             await q.message.delete()
         except Exception:
             pass
-        only_video = all(not j["is_audio"] for j in jobs)
+        only_video = all(not j["is_audio"] and not j.get("subs_only") for j in jobs)
         if s.get("mode") != "batch" and only_video:
             SESS[chat_id]["awaiting_clip"] = jobs
             await ctx.bot.send_message(
