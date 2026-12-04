@@ -2450,7 +2450,7 @@ def _build_priority_kb(jobs, order):
     return kb
 
 
-def build_meta_text(inf, with_desc=True):
+def build_meta_text(inf, with_desc=True, desc_max=None):
     title = inf.get("title", "بدون عنوان")
     uploader = inf.get("channel") or inf.get("uploader") or "ناشناس"
     cid = inf.get("channel_id") or inf.get("uploader_id") or ""
@@ -2478,7 +2478,10 @@ def build_meta_text(inf, with_desc=True):
         lines.append(f"⏱ {m}:{s:02d}")
     # کپشن کامل و بی‌برش — اگر از حد تلگرام رد شد، tg_call خودش تکه‌تکه می‌فرستد
     if with_desc and desc.strip():
-        lines.append(f"💬 کپشن:\n{desc.strip()}")
+        d = desc.strip()
+        if desc_max and len(d) > desc_max:
+            d = d[:desc_max].rstrip() + " …"
+        lines.append(f"💬 کپشن:\n{d}")
     return "\n".join(lines)
 
 
@@ -6791,14 +6794,14 @@ async def start_single(update, ctx, url):
                     pass
         await tg_call(
             msg.edit_text,
-            build_meta_text(inf) + "\n\n" + _reel_menu_title(url),
+            build_meta_text(inf, desc_max=600) + "\n\n" + _reel_menu_title(url),
             reply_markup=InlineKeyboardMarkup(build_ig_action_kb(batch=False, movie=dl.is_instagram_url(url or ""))),
         )
         return
     kb, _ = build_quality_kb(inf, False, set(), batch=False)
     await tg_call(
         msg.edit_text,
-        build_meta_text(inf) + "\n\nکیفیت را انتخاب کن (می‌تونی چندتا تیک بزنی):",
+        build_meta_text(inf, desc_max=600) + "\n\nکیفیت را انتخاب کن (می‌تونی چندتا تیک بزنی):",
         reply_markup=InlineKeyboardMarkup(kb),
     )
 
@@ -6876,14 +6879,14 @@ async def process_next_in_batch(update, ctx, edit_msg=None):
     if dl.is_reel_url(url):
         await tg_call(
             msg.edit_text,
-            nlabel + build_meta_text(inf) + "\n\n" + _reel_menu_title(url),
+            nlabel + build_meta_text(inf, desc_max=600) + "\n\n" + _reel_menu_title(url),
             reply_markup=InlineKeyboardMarkup(build_ig_action_kb(batch=True, movie=dl.is_instagram_url(url or ""))),
         )
     else:
         kb, _ = build_quality_kb(inf, False, set(), batch=True)
         await tg_call(
             msg.edit_text,
-            nlabel + build_meta_text(inf) + "\n\nکیفیت را انتخاب کن (چندتا تیک بزن):",
+            nlabel + build_meta_text(inf, desc_max=600) + "\n\nکیفیت را انتخاب کن (چندتا تیک بزن):",
             reply_markup=InlineKeyboardMarkup(kb),
         )
 
@@ -8600,7 +8603,7 @@ async def button(update, ctx):
                 kb, _ = build_quality_kb(inf, False, set(), batch=is_batch)
             try:
                 await q.edit_message_text(
-                    build_meta_text(inf) + "\n\nکیفیت را انتخاب کن:",
+                    build_meta_text(inf, desc_max=600) + "\n\nکیفیت را انتخاب کن:",
                     reply_markup=InlineKeyboardMarkup(kb),
                 )
             except Exception:
@@ -8683,7 +8686,7 @@ async def button(update, ctx):
                 await tg_call(
                     ctx.bot.send_message,
                     chat_id,
-                    nlabel + build_meta_text(inf or {}) + "\n\n" + _reel_menu_title(url or ""),
+                    nlabel + build_meta_text(inf or {}, desc_max=600) + "\n\n" + _reel_menu_title(url or ""),
                     reply_markup=InlineKeyboardMarkup(build_ig_action_kb(batch=True, movie=dl.is_instagram_url(url or ""))),
                 )
             else:
@@ -8691,7 +8694,7 @@ async def button(update, ctx):
                 await tg_call(
                     ctx.bot.send_message,
                     chat_id,
-                    nlabel + build_meta_text(inf or {}) + "\n\nکیفیت را انتخاب کن:",
+                    nlabel + build_meta_text(inf or {}, desc_max=600) + "\n\nکیفیت را انتخاب کن:",
                     reply_markup=InlineKeyboardMarkup(kb),
                 )
             return
@@ -8701,7 +8704,7 @@ async def button(update, ctx):
             await tg_call(
                 ctx.bot.send_message,
                 chat_id,
-                build_meta_text(inf or {}) + "\n\n" + _reel_menu_title(url or ""),
+                build_meta_text(inf or {}, desc_max=600) + "\n\n" + _reel_menu_title(url or ""),
                 reply_markup=InlineKeyboardMarkup(build_ig_action_kb(batch=False, movie=dl.is_instagram_url(url or ""))),
             )
         else:
@@ -8709,7 +8712,7 @@ async def button(update, ctx):
             await tg_call(
                 ctx.bot.send_message,
                 chat_id,
-                build_meta_text(inf or {}) + "\n\nکیفیت را انتخاب کن (می‌تونی چندتا تیک بزنی):",
+                build_meta_text(inf or {}, desc_max=600) + "\n\nکیفیت را انتخاب کن (می‌تونی چندتا تیک بزنی):",
                 reply_markup=InlineKeyboardMarkup(kb),
             )
         return
@@ -10021,7 +10024,7 @@ async def button(update, ctx):
             kb, _ = build_quality_kb(inf, False, set())
             try:
                 await q.edit_message_text(
-                    build_meta_text(inf) + "\n\nکیفیت رو انتخاب کن:",
+                    build_meta_text(inf, desc_max=600) + "\n\nکیفیت رو انتخاب کن:",
                     reply_markup=InlineKeyboardMarkup(kb),
                 )
             except Exception:
