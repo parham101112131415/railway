@@ -5901,13 +5901,28 @@ def _ig_fast_resolve(url):
         sess = _IG_WEB["session"]
         sess.cookies.clear()
         sess.cookies.update(cookies)
-        r = sess.get(
-            f"https://i.instagram.com/api/v1/media/{pk}/info/",
-            headers={"x-ig-app-id": "936619743392459",
-                     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"},
-            timeout=12, verify=False)
-        if r.status_code != 200:
-            print(f"[ig] رزولو سریع ناموفق: HTTP {r.status_code}", flush=True)
+        # اول از تونل (DL_PROXY — آی‌پی پنل تمیزه و اینستا آی‌پی دیتاسنتر
+        # ریلوی رو برای این API فلگ کرده؛ درس ۲۰۲۶-۱۲-۰۵)، بعد مستقیم.
+        _dl_proxy = os.environ.get("DL_PROXY", "").strip()
+        _proxy_opts = []
+        if _dl_proxy:
+            _proxy_opts.append({"http": _dl_proxy, "https": _dl_proxy})
+        _proxy_opts.append(None)
+        r = None
+        for _px in _proxy_opts:
+            try:
+                r = sess.get(
+                    f"https://i.instagram.com/api/v1/media/{pk}/info/",
+                    headers={"x-ig-app-id": "936619743392459",
+                             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"},
+                    timeout=12, verify=False, proxies=_px)
+            except Exception:
+                r = None
+                continue
+            if r.status_code == 200:
+                break
+        if r is None or r.status_code != 200:
+            print(f"[ig] رزولو سریع ناموفق: HTTP {r.status_code if r is not None else 'EXC'}", flush=True)
             return None
         item = (r.json().get("items") or [None])[0]
         if not item:
