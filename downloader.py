@@ -500,6 +500,61 @@ def _probe_height(path):
     return None
 
 
+def download_subtitles_only(url, sub_lang=None):
+    """فقط فایل زیرنویس رو می‌گیره — بدون دانلود ویدیو (skip_download).
+    برمی‌گردونه: مسیر فایل زیرنویس (.srt/.vtt) یا None."""
+    if is_instagram_url(url) or is_tiktok_url(url):
+        return None
+    base = ydl_base(cookiefile=None)
+    base.pop("proxy", None)
+    outtmpl = os.path.join(DOWNLOAD_DIR, "%(title).80s.%(ext)s")
+    lang = sub_lang or "en"
+    langs = [lang]
+    if lang.startswith("fa"):
+        for extra in ("fa", "fa-IR", "fa-AF"):
+            if extra not in langs:
+                langs.append(extra)
+    client_tries = [None, ["tv_samsung"], ["web"], ["ios"], ["android_vr"]]
+    t0 = time.time() - 2
+    for clients in client_tries:
+        opts = dict(base)
+        opts.update({
+            "skip_download": True,
+            "quiet": True,
+            "no_warnings": True,
+            "outtmpl": outtmpl,
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitleslangs": langs,
+            "subtitlesformat": "srt/vtt/best",
+        })
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}, **POT_ARGS}
+            if clients in (["android"], ["ios"], ["android_vr"]):
+                opts.pop("cookiefile", None)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.extract_info(url, download=True)
+        except Exception as e:
+            print(f"[subs-only] تلاش {clients} ناموفق: {type(e).__name__}", flush=True)
+            continue
+        cands = []
+        try:
+            for f in os.listdir(DOWNLOAD_DIR):
+                if f.rsplit(".", 1)[-1].lower() in ("srt", "vtt", "ass"):
+                    p = os.path.join(DOWNLOAD_DIR, f)
+                    if os.path.getmtime(p) >= t0:
+                        cands.append(p)
+        except Exception:
+            pass
+        if cands:
+            cands.sort(key=os.path.getmtime, reverse=True)
+            print(f"[subs-only] زیرنویس گرفته شد: {os.path.basename(cands[0])}", flush=True)
+            return cands[0]
+    print("[subs-only] هیچ زیرنویسی پیدا نشد", flush=True)
+    return None
+
+
 def download(url, fmt_code, is_audio=False, sub_lang=None, audio_idx=None, progress_hook=None, section=None, exact_cut=True, audio_quality=None, requested_height=None):
     if is_instagram_url(url):
         base = ydl_base(cookiefile=INSTA_COOKIES)
