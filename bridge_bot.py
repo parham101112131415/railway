@@ -14,6 +14,7 @@ import traceback
 import subprocess
 import shutil
 import socket
+import tempfile
 
 import bridge_config as cfg
 import yt_dlp
@@ -261,6 +262,10 @@ FINDSONG_CACHE_MAX = 500
 _SONG_RESULT_CACHE = {}
 _SONG_RESULT_CACHE_TTL = 3600  # 1 ساعت
 _SONG_RESULT_CACHE_MAX = 300
+# صدای منبعِ تشخیص برای وریفای قبل از ارسال (verify-before-send):
+# {url: snippet_path} — موقع دانلود کاندیدا، صداش با این مقایسه می‌شه
+# تا میکس/آهنگ هم‌اسمِ اشتباه به‌جای آهنگ واقعی فرستاده نشه.
+_SONG_VERIFY_SRC = {}
 # کش صدای ازپیش‌استخراج‌شده ریلزها: {canon_url: audio_path}
 # وقتی ویدیوی ریلز دانلود میشه، صداش هم در پس‌زمینه جدا میشه تا موقع
 # زدن دکمه «پیدا کردن آهنگ» دیگه دانلودی لازم نباشه
@@ -309,6 +314,25 @@ def _lyr_sim(a, b):
     _ta, _tb = set(a.split()), set(b.split())
     _j = len(_ta & _tb) / max(1, len(_ta | _tb))
     return max(_j, _df.SequenceMatcher(None, a, b).ratio())
+
+
+def _cross_engine_agree(title, artist, *others):
+    """آیا یکی از نتایج موتورهای دیگه دقیقاً همون آهنگ رو می‌گه؟
+    قانون پرهام: موتور تنها (مثلاً فقط شزام) دیگه «مطمئن» حساب نمی‌شه؛
+    اطمینان فقط با تأیید یه موتور دوم روی همون ترک به دست میاد.
+    عنوان: _lyr_sim ≥ 0.6؛ خواننده: اگه هر دو طرف دارن، _lyr_sim ≥ 0.4."""
+    for o in others:
+        if not o:
+            continue
+        ot = (o.get("title") or "").strip()
+        if not ot:
+            continue
+        if _lyr_sim(title, ot) < 0.6:
+            continue
+        oa = (o.get("artist") or "").strip()
+        if not artist or not oa or _lyr_sim(artist, oa) >= 0.4:
+            return True
+    return False
 
 
 async def _fetch_lrclib(params):
@@ -3694,6 +3718,78 @@ def _parse_time_token(text):
         return None
 
 
+# ── وریفای صوتی قبل از ارسال (verify-before-send) ─────────────────────
+# آستانه‌ی ارسال: روی جفت‌های معلوم کالیبره شده (کرومای FFT خالص numpy،
+# بدون librosa): جفت درست 0.993، جفت‌های غلط 0.766 تا 0.808 → وسط = 0.90.
+_VERIFY_SIM_THRESHOLD = 0.90
+_CHROMA_PC_MAP = None
+
+
+def _pcm22k(path):
+    """دیکود فایل صوتی به PCM مونو 22050Hz float32 با ffmpeg."""
+    import subprocess as _sp
+    import numpy as _np
+    p = _sp.run(
+        ["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", "22050",
+         "-f", "f32le", "-"],
+        stdout=_sp.PIPE, stderr=_sp.DEVNULL, timeout=300)
+    if p.returncode != 0 or not p.stdout:
+        raise RuntimeError("ffmpeg decode failed")
+    return _np.frombuffer(p.stdout, dtype=_np.float32)
+
+
+def _fft_chroma(y, sr=22050, n_fft=4096, hop=2048):
+    """کرومای ۱۲-bin از طیف FFT (به‌جای CQT لیبروسا): هر bin فرکانسی به
+    نزدیک‌ترین pitch class نگاشت می‌شه؛ هر فریم L2-نرمالایز."""
+    global _CHROMA_PC_MAP
+    import numpy as _np
+    if y.size < n_fft:
+        y = _np.pad(y, (0, n_fft - y.size))
+    win = _np.hanning(n_fft).astype(_np.float32)
+    n_frames = 1 + (y.size - n_fft) // hop
+    if _CHROMA_PC_MAP is None:
+        freqs = _np.fft.rfftfreq(n_fft, 1.0 / sr)
+        m = _np.zeros((12, n_fft // 2 + 1), dtype=_np.float32)
+        for b in range(1, n_fft // 2 + 1):
+            f = freqs[b]
+            if f <= 0:
+                continue
+            pc = int(round(69 + 12 * _np.log2(f / 440.0))) % 12
+            m[pc, b] = 1.0
+        _CHROMA_PC_MAP = m
+    chroma = _np.empty((12, n_frames), dtype=_np.float32)
+    block = 2048
+    for start in range(0, n_frames, block):
+        nf = min(block, n_frames - start)
+        idx = (_np.arange(n_fft)[:, None]
+               + hop * (start + _np.arange(nf))[None, :])
+        frames = y[idx] * win[:, None]
+        mag = _np.abs(_np.fft.rfft(frames, axis=0)).astype(_np.float32)
+        chroma[:, start:start + nf] = _CHROMA_PC_MAP @ mag
+    n = _np.linalg.norm(chroma, axis=0, keepdims=True)
+    return chroma / _np.maximum(n, 1e-9)
+
+
+def _chroma_best_sim(snippet_path, candidate_path) -> float:
+    """بهترین شباهت کرومای اسنیپت (صدای منبع) روی کل فایل کاندیدا، با
+    پنجره‌ی لغزان — میانگین کسینوس فریم‌ها در بهترین آفست.
+    روی هر خطایی ‎-1.0 برمی‌گردونه (یعنی «قابل‌مقایسه نیست» = نفرست)."""
+    try:
+        import numpy as _np
+        s = _fft_chroma(_pcm22k(snippet_path))
+        c = _fft_chroma(_pcm22k(candidate_path))
+        ns, nc = s.shape[1], c.shape[1]
+        if ns == 0 or nc == 0 or nc < ns:
+            return -1.0
+        total = _np.zeros(nc - ns + 1, dtype=_np.float64)
+        for pc in range(12):
+            total += _np.correlate(c[pc].astype(_np.float64),
+                                   s[pc].astype(_np.float64), mode="valid")
+        return float(total.max() / ns)
+    except Exception:
+        return -1.0
+
+
 async def identify_song_from_url(url, on_status=None, start_at=0.0):
     """
     صدای ویدیو رو فقط یک‌بار دانلود می‌کنه (نه دوبار مثل قبل) و به ترتیب امتحان
@@ -3774,6 +3870,31 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 print("[song-id] برش ناموفق → کل صدا", flush=True)
         except Exception as e:
             print(f"[song-id] برش خطا: {type(e).__name__} → کل صدا", flush=True)
+
+    # کپی از صدای منبع برای وریفای قبل از ارسال: فایل اصلی ته تابع پاک
+    # می‌شه، این کپی جدا می‌مونه تا موقع دانلود کاندیدا صداش باهاش مقایسه
+    # بشه (میکس هم‌اسم به‌جای آهنگ واقعی نره). سقف ۵۰ تا، قدیمی‌ترین حذف.
+    try:
+        _old_same = _SONG_VERIFY_SRC.pop(url, None)
+        if _old_same and os.path.exists(_old_same):
+            try:
+                os.remove(_old_same)
+            except Exception:
+                pass
+        while len(_SONG_VERIFY_SRC) >= 50:
+            _ev_url, _ev_path = next(iter(_SONG_VERIFY_SRC.items()))
+            _SONG_VERIFY_SRC.pop(_ev_url, None)
+            try:
+                if _ev_path and os.path.exists(_ev_path):
+                    os.remove(_ev_path)
+            except Exception:
+                pass
+        _vfd, _vsrc_path = tempfile.mkstemp(prefix="vsrc_", suffix=".mp3")
+        os.close(_vfd)
+        shutil.copyfile(audio_path, _vsrc_path)
+        _SONG_VERIFY_SRC[url] = _vsrc_path
+    except Exception as e:
+        print(f"[song-id] ذخیره‌ی صدای وریفای ناموفق: {type(e).__name__}", flush=True)
 
     try:
         # بهینه‌سازی ۳+۴: هر سه موتور تشخیص (AudD / Shazam / ACRCloud) رو
@@ -3892,8 +4013,14 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
             artist = (shazam_res.get("artist") or "").strip()
             if title:
                 query = f"{artist} {title}".strip() if artist else title
-                print(f"[song-id] Shazam confident → {artist} - {title}", flush=True)
-                result = (query, artist, title, "shazam", True)
+                # قانون پرهام: شزامِ تنها دیگه «مطمئن» نیست — confident فقط
+                # وقتی AudD یا ACRCloud هم دقیقاً همین آهنگ رو گفته باشن.
+                confident = _cross_engine_agree(title, artist, audd_res, acr_res)
+                if confident:
+                    print(f"[song-id] Shazam confident (تأیید موتور دوم) → {artist} - {title}", flush=True)
+                else:
+                    print("[song-id] Shazam تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
+                result = (query, artist, title, "shazam", confident)
                 if not start_at:
                     _song_cache_set(url, result)
                 return result
@@ -3904,8 +4031,14 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
             artist = (acr_res.get("artist") or "").strip()
             if title:
                 query = f"{artist} {title}".strip() if artist else title
-                print(f"[song-id] ACRCloud confident → {artist} - {title}", flush=True)
-                result = (query, artist, title, "acrcloud", True)
+                # قانون پرهام: ACRCloud تنها هم «مطمئن» نیست — confident فقط
+                # با تأیید AudD یا شزام روی همون آهنگ.
+                confident = _cross_engine_agree(title, artist, audd_res, shazam_res)
+                if confident:
+                    print(f"[song-id] ACRCloud confident (تأیید موتور دوم) → {artist} - {title}", flush=True)
+                else:
+                    print("[song-id] ACRCloud تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
+                result = (query, artist, title, "acrcloud", confident)
                 if not start_at:
                     _song_cache_set(url, result)
                 return result
@@ -4377,7 +4510,7 @@ async def search_song_from_lyrics_text(chat_id, ctx, text, cb_prefix, result_key
     )
 
 
-async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, result_key, update=None, auto_pick=False, artist=None, title=None, extra_queries=None, count=5, silent_not_found=False, genesis_url=None):
+async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, result_key, update=None, auto_pick=False, artist=None, title=None, extra_queries=None, count=5, silent_not_found=False, genesis_url=None, verify_url=None):
     """
     جستجوی یوتیوب برای یک عبارت مشخص.
     auto_pick=True: چون آهنگ خودمون (از متادیتا یا AudD) تشخیص داده شده، به‌جای نمایش
@@ -4481,12 +4614,23 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
             return False
         return True
 
+    # لیست خام قبل از فیلتر مدت/موضوع نگه داشته می‌شه: مچِ عنوانِ دقیق
+    # (مثلاً ستِ طولانیِ خودِ آهنگ) باید از همین لیست پیدا بشه، نه از
+    # لیستِ فیلترشده‌ای که آپلودهای بالای ۸ دقیقه رو حذف کرده.
+    all_entries = list(entries)
     music_entries = [e for e in entries if _looks_like_music(e)]
     if music_entries:
         entries = music_entries
 
+    _vref = None
+    _saw_mismatch = False
     try:
         if auto_pick and update is not None:
+            # صدای منبعِ تشخیص (اگه از مسیر پیدا کردن آهنگ اومدیم) برای
+            # وریفای قبل از ارسال برداشته می‌شه؛ ته تابع (finally) پاکش
+            # می‌کنیم — مگر اینکه جاب بره تو صف بچ (اون‌جا مالکیتش با جابه).
+            if verify_url:
+                _vref = _SONG_VERIFY_SRC.pop(verify_url, None)
             # اولویت‌بندی: اگه artist/title تشخیص‌داده‌شده داریم، فقط نتایجی که
             # عنوانشون با اون همخوانی دارن رو قبول کن. وگرنه اولین نتیجه رو
             # برمی‌داره که باعث می‌شه آهنگ کاملاً غلط دانلود شه (مثل «Call My
@@ -4496,13 +4640,34 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
             if artist or title:
                 q = f"{artist} {title}".strip().lower()
                 target_words = [w for w in re.split(r"\s+", q) if len(w) > 2]
+                _title_norm = _lyr_norm(title) if title else ""
 
-                def _match_score(e):
+                def _base_score(e):
                     hay = ((e.get("title") or "") + " " + (e.get("channel") or e.get("uploader") or "")).lower()
                     return sum(1 for w in target_words if w in hay)
 
+                def _exact_title(e):
+                    return bool(_title_norm) and _title_norm in _lyr_norm(e.get("title") or "")
+
+                def _match_score(e):
+                    sc = _base_score(e)
+                    # عنوانِ کاملِ آهنگِ تشخیص‌داده‌شده عیناً تو عنوان
+                    # کاندیدا باشه → +۱۰ (آپلودِ دقیقِ خودِ آهنگ، حتی اگه
+                    # طولانی باشه، روی میکسِ هم‌کلمه‌ای برنده می‌شه)؛
+                    # کانال Topic (آپلود رسمی ناشر) → +۲.
+                    if _exact_title(e):
+                        sc += 10
+                    _chan = (e.get("channel") or e.get("uploader") or "").lower()
+                    if "topic" in _chan:
+                        sc += 2
+                    return sc
+
                 _need = 2 if len(target_words) >= 2 else 1
-                matched = [e for e in entries if _match_score(e) >= _need]
+                # مچ از لیست خام (قبل از فیلتر مدت) حساب می‌شه تا آپلودِ
+                # طولانیِ دقیق (مثل ستِ ۲۶ دقیقه‌ایِ خودِ آهنگ) حذف نشه.
+                # صلاحیت: یا امتیاز کلمه‌ای کافی، یا عنوانِ دقیقِ کامل.
+                matched = [e for e in all_entries
+                           if _base_score(e) >= _need or _exact_title(e)]
                 if matched:
                     matched.sort(key=_match_score, reverse=True)
                     candidates = matched
@@ -4588,6 +4753,7 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     prefetch_lyrics=False,
                 )
                 job["auto_picked"] = True
+                job["verify_ref"] = _vref
                 if thumb_url:
                     job["tag_cover_url"] = thumb_url
                 if genesis_url:
@@ -4597,9 +4763,15 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     # چند لینک: بره تو صف و لینک بعدی
                     sess.setdefault("jobs", []).append(job)
                     sess["idx"] = sess.get("idx", 0) + 1
+                    # جاب صف‌رفته بعداً اجرا می‌شه و verify_ref رو لازم داره؛
+                    # مالکیت فایل اسنیپت می‌ره به جاب (finally این‌جا پاکش نکنه)
+                    _vref = None
                     await process_next_in_batch(update, ctx)
                 else:
                     result = await run_single_job(update, ctx, job, quiet_fail=True)
+                    if result == "__mismatch__":
+                        _saw_mismatch = True
+                        result = None
                     if not result and result != "__cancelled__":
                         # آپلود اول دانلود نشد — آپلودهای جایگزین رو امتحان کن
                         for ci, cand in enumerate(candidates[1:], start=2):
@@ -4624,12 +4796,35 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                             if cand_thumb:
                                 job2["tag_cover_url"] = cand_thumb
                             result = await run_single_job(update, ctx, job2, quiet_fail=True)
+                            if result == "__mismatch__":
+                                _saw_mismatch = True
+                                result = None
                             if result or result == "__cancelled__":
                                 break
                     if result and result != "__cancelled__":
                         await send_spotify_link_if_available(chat_id, ctx, search_query)
                     elif result != "__cancelled__":
-                        await msg.edit_text("❌ دانلود ناموفق بود — چند آپلود مختلف این آهنگ امتحان شد ولی یوتیوب هیچ‌کدوم رو از این سرور نمی‌ده.")
+                        if _saw_mismatch:
+                            # فایل‌ها دانلود شدن ولی صداشون با صدای منبع
+                            # نخوند — عمداً نفرستادیم؛ لیست رو نشون بده
+                            # تا خودش اگه یکیش درسته انتخاب کنه.
+                            kb3 = []
+                            for i, e in enumerate(entries[:5]):
+                                _t3 = e.get("title") or "بدون عنوان"
+                                _d3 = e.get("duration")
+                                _ds3 = ""
+                                if _d3:
+                                    _m3, _s3 = divmod(int(_d3), 60)
+                                    _ds3 = f" ({_m3}:{_s3:02d})"
+                                kb3.append([InlineKeyboardButton(f"🎵 {_t3}{_ds3}", callback_data=f"{cb_prefix}:{i}")])
+                            kb3.append([InlineKeyboardButton("❌ لغو", callback_data=f"{cb_prefix}:cancel")])
+                            SESS.setdefault(chat_id, {})[result_key] = entries[:5]
+                            await msg.edit_text(
+                                "🤔 یه آهنگ با این اسم پیدا کردم، ولی وقتی صداش رو با صدای ریلز/ویدیو مقایسه کردم بهش نخورد — واسه همین نفرستادمش که آهنگ اشتباهی دستت نرسه.\n"
+                                "اگه یکی از اینا درسته خودت انتخاب کن:",
+                                reply_markup=InlineKeyboardMarkup(kb3))
+                        else:
+                            await msg.edit_text("❌ دانلود ناموفق بود — چند آپلود مختلف این آهنگ امتحان شد ولی یوتیوب هیچ‌کدوم رو از این سرور نمی‌ده.")
             return
 
         kb = []
@@ -4647,6 +4842,15 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                             reply_markup=InlineKeyboardMarkup(kb))
     except Exception as e:
         await msg.edit_text(f"❌ خطا بعد از پیدا کردن نتیجه: {e}")
+    finally:
+        # فایل اسنیپتِ وریفای فقط برای همین فلوی auto_pick بود؛ پاکش کن
+        # (تو حالت بچ، _vref موقع صف‌رفتن None شده و فایل مال جابه).
+        if _vref:
+            try:
+                if os.path.exists(_vref):
+                    os.remove(_vref)
+            except Exception:
+                pass
 
 
 async def deliver_share(update, ctx, share_id, password=None):
@@ -7525,6 +7729,7 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
                 auto_pick=confident,
                 artist=audd_artist, title=audd_title,
                 genesis_url=url,
+                verify_url=url,
             )
             return True
 
@@ -7583,7 +7788,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
     url = job["url"]
     # لاین سریع (مکانیزم جنسیس): اطلاعات کامل آهنگ هم‌زمان با دانلود گرفته می‌شه
     # و آهنگی که قبلاً ارسال شده با file_id تلگرام درجا میاد — بدون دانلود و آپلود.
-    if job.get("is_audio") and (job.get("tag_title") or job.get("tag_artist")):
+    if job.get("is_audio") and (job.get("tag_title") or job.get("tag_artist")) and not job.get("verify_ref"):
         try:
             _wd0 = (job.get("inf") or {}).get("duration")
             _base0 = None
@@ -8267,6 +8472,26 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             extra_markup = _song_full_markup(job, extra_markup)
         sent_msg = None
         kind_label = "آهنگ" if job.get("is_audio") else "فایل"
+
+        # وریفای قبل از ارسال (قانون پرهام: تا مطمئن نشدی نفرست): جاب‌های
+        # مسیر «پیدا کردن آهنگ» صدای منبع رو دارن — فایل دانلودشده رو
+        # باهاش مقایسه کن؛ نخوند → فایل رو پاک کن و نفرست.
+        if job.get("verify_ref") and job.get("is_audio"):
+            _sim = await asyncio.to_thread(
+                _chroma_best_sim, job["verify_ref"], path)
+            print(f"[verify] sim={_sim:.3f} threshold={_VERIFY_SIM_THRESHOLD} path={path}", flush=True)
+            if _sim < _VERIFY_SIM_THRESHOLD:
+                try:
+                    if path and os.path.exists(path):
+                        os.remove(path)
+                except Exception:
+                    pass
+                try:
+                    await prog_msg.delete()
+                except Exception:
+                    pass
+                CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+                return "__mismatch__"
 
         for attempt in range(max_retries):
             assumed_bps = get_assumed_upload_bps()
@@ -9896,6 +10121,7 @@ async def button(update, ctx):
                 result_key="_music_results", update=update,
                 auto_pick=confident,
                 artist=audd_artist, title=audd_title,
+                verify_url=url,
             )
             return
         if src == "download_error":
