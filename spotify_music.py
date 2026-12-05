@@ -44,6 +44,7 @@ URL_RE = re.compile(r"https?://[^\s]+")
 DATA_DIR = os.environ.get("DATA_DIR") or ("/data" if os.path.isdir("/data") else "/tmp/spotibot_data")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 STATS_FILE = os.path.join(DATA_DIR, "stats.json")
+PENDING_FILE = os.path.join(DATA_DIR, "track_pending.json")
 # ADMIN_ID replaced by OWNER_IDS (set by bridge_bot)
 
 QUALITIES = ["128", "192", "320"]
@@ -286,6 +287,7 @@ def soundcloud_info(url):
         import hashlib as _hl
         skey = _hl.md5(url.encode()).hexdigest()[:10]
         _pending["sc" + skey] = url
+        _pending_save()
         return {"title": t, "artist": artist or "Unknown",
                 "cover_url": parts[3].strip() if len(parts) > 3 and parts[3].strip() != "NA" else None,
                 "album": None, "year": None,
@@ -1313,7 +1315,18 @@ def chunk(text, n=4000):
 
 # ---------------------------------------------------------------- queue -----
 _user_locks = {}
-_pending = {}  # short key -> info dict (for callbacks with long payloads)
+# short key -> info dict (for callbacks with long payloads)
+# پایدار روی دیسک (فیکس ۲۰۲۶-۱۲-۰۶): قبلاً فقط تو حافظه بود و با هر
+# ری‌استارت بات (دیپلوی/کرش) همه‌ی ورودی‌ها می‌پرید؛ دکمه‌های زیر آهنگ‌های
+# قبلی (متن/LRC/مشابه/...) بعدش «نتونستم اسم آهنگ رو بگیرم» می‌دادن.
+_pending = _load_json(PENDING_FILE, {})
+
+
+def _pending_save():
+    try:
+        _save_json(PENDING_FILE, _pending)
+    except Exception:
+        pass
 
 
 def user_lock(uid):
@@ -1338,6 +1351,7 @@ def register_track_info(info):
     }
     while len(_pending) > 400:
         _pending.pop(next(iter(_pending)))
+    _pending_save()
     return f"q:{key}"
 
 
@@ -1621,6 +1635,7 @@ async def handle_single_url(message, url, ctx):
             import uuid as _uuid
             key = _uuid.uuid4().hex[:8]
             _pending[key] = info
+            _pending_save()
             await message.reply_text(
                 f"🎵 {info['artist']} – {info['title']}\nکیفیت رو انتخاب کن:",
                 reply_markup=quality_keyboard("mqam", key))
