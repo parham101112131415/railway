@@ -5319,7 +5319,13 @@ async def _handle_limited_link(update, ctx, text):
         return
     if len(ig_links) > 1:
         await update.message.reply_text("🎵 یکی‌یکی بفرست عزیزم — اول این یکیه 👇")
-    await start_rocky_reel(update, ctx, ig_links[0])
+    _first = ig_links[0]
+    if "instagram.com/share/" in _first:
+        _res = await asyncio.to_thread(_resolve_ig_share_url, _first)
+        if _res:
+            print(f"[link] share resolved: {_first} -> {_res}", flush=True)
+            _first = _res
+    await start_rocky_reel(update, ctx, _first)
 
 
 async def handle_link(update, ctx):
@@ -5901,6 +5907,38 @@ def _ig_web_cookies():
         except Exception:
             pass
     return cookies
+
+
+_IG_SHARE_RE = re.compile(r"instagram\.com/share/([A-Za-z0-9_-]+)", re.I)
+
+
+def _resolve_ig_share_url(url):
+    """لینک اشتراکی اینستا (instagram.com/share/...) رو از روی ریدایرکت ۳۰۲
+    به آدرس واقعی ریل/پست تبدیل می‌کنه. هر خطایی → None (لینک دست‌نخورده می‌مونه)."""
+    try:
+        if not url or not _IG_SHARE_RE.search(url):
+            return None
+        import requests as _rq
+        _dl_proxy = os.environ.get("DL_PROXY", "").strip()
+        _proxy_opts = []
+        if _dl_proxy:
+            _proxy_opts.append({"http": _dl_proxy, "https": _dl_proxy})
+        _proxy_opts.append(None)
+        for _px in _proxy_opts:
+            try:
+                r = _rq.get(
+                    url, allow_redirects=False, timeout=10, verify=False,
+                    headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"},
+                    proxies=_px)
+            except Exception:
+                continue
+            loc = r.headers.get("Location") or r.headers.get("location") or ""
+            m = re.search(r"instagram\.com/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+", loc)
+            if m:
+                return "https://www." + m.group(0)
+        return None
+    except Exception:
+        return None
 
 
 def _ig_fast_resolve(url):
@@ -6640,6 +6678,12 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
 
 async def start_single(update, ctx, url):
     chat_id = update.effective_chat.id
+    # لینک اشتراکی اینستا (/share/...) → اول به آدرس واقعی ریل/پست تبدیلش کن
+    if url and "instagram.com/share/" in url:
+        _res = await asyncio.to_thread(_resolve_ig_share_url, url)
+        if _res:
+            print(f"[link] share resolved: {url} -> {_res}", flush=True)
+            url = _res
     pre_inf = None
     # ریلز اینستا: اول بدون پیام انتظار امتحان کن — کش یا رزولو سریع + ارسال فوری
     if dl.is_instagram_url(url) and dl.is_reel_url(url):
