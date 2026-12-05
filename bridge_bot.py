@@ -3219,6 +3219,8 @@ async def _audd_recognize(audio_path, token):
                 except Exception:
                     result["score"] = 0.0
                 result["_score_real"] = _raw_score is not None
+                result["_win_start"] = float(start)
+                result["_win_end"] = float(start) + float(dur)
                 _sc_disp = f"{result['score']:.2f}" if _raw_score is not None else "n/a"
                 print(f"[audd] window ss={start:.1f}s → {result.get('artist')} - {result.get('title')} (score={_sc_disp})", flush=True)
                 return result
@@ -3262,6 +3264,25 @@ async def _audd_recognize(audio_path, token):
     counts = Counter(key(h) for h in hits)
     ranked = counts.most_common()
 
+    def _independent_votes(hit_list):
+        """تعداد مشاهده‌های مستقل: بیشترین زیرمجموعه‌ی پنجره‌های
+        ناهم‌پوشان (حرصی بر اساس زمان پایان). روی ریلز کوتاه همه‌ی
+        پنجره‌ها روی هم می‌افتند و اجماع ۴/۴ در واقع فقط یک مشاهده
+        است — ۲۰۲۶-۱۲-۰۵، ریلز DghxImgsJw2 (۱۲ ثانیه): هر ۴ پنجره‌ی
+        AudD آهنگ اشتباه «واسه دل بلا شدی» را برگرداند درحالی‌که صدا
+        «تو نگاه کن» بود؛ Shazam درست می‌گفت ولی مسابقه با اجماع
+        کاذبِ AudD همان اول تمام شد."""
+        spans = sorted(
+            (float(h.get("_win_start", 0.0)), float(h.get("_win_end", 0.0)))
+            for h in hit_list)
+        n = 0
+        last_end = -1e18
+        for s, e in spans:
+            if s >= last_end - 1e-9:
+                n += 1
+                last_end = e
+        return n
+
     # 2+ پنجره‌ی یکسان = اجماع، و اجماع خودش مسیر سخت‌گیرانه‌ی قبول است.
     # تنها استثنا: اگه AudD نمره‌ی واقعی فرستاده و همه‌ی نمره‌های واقعیِ اون
     # آهنگ زیر ۰٫۷ بودن، یعنی خود سرویس هم مطمئن نیست → رد.
@@ -3273,10 +3294,11 @@ async def _audd_recognize(audio_path, token):
         if real_scores and max(real_scores) < AUDD_MIN_SCORE:
             print(f"[audd] رد شد (score واقعی پایین {max(real_scores):.2f} < {AUDD_MIN_SCORE}): {best_hits[0].get('artist')} - {best_hits[0].get('title')}", flush=True)
             return None
+        eff = _independent_votes(best_hits)
         for h in best_hits:
             if key(h) == best:
-                h["votes"] = ranked[0][1]
-                print(f"[audd] confirmed {ranked[0][1]}/{len(hits)} → {h.get('artist')} - {h.get('title')}", flush=True)
+                h["votes"] = eff
+                print(f"[audd] confirmed {ranked[0][1]}/{len(hits)} → {h.get('artist')} - {h.get('title')} (مشاهده‌ی مستقل: {eff})", flush=True)
                 return h
 
     # تک‌مچ فقط وقتی قبول است که نمره‌ی واقعی و بالا داشته باشد (قانون
