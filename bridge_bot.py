@@ -2377,6 +2377,7 @@ def build_quality_kb(inf, is_audio, selected=None, batch=False):
         audio_mark = "✅ " if "audio" in selected else ""
         kb.append([InlineKeyboardButton(f"{audio_mark}🎵 فقط صدا (MP3)", callback_data="qt:audio")])
         kb.append([InlineKeyboardButton("🔍 جستجوی موزیک", callback_data="music_search")])
+        kb.append([InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ytfind")])
         soft_mark = "✅ " if "subs_soft" in selected else ""
         burn_mark = "✅ " if "subs_fa" in selected else ""
         kb.append([InlineKeyboardButton(
@@ -7530,9 +7531,15 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
         if src == "download_error":
             # صدا اصلاً دانلود نشد — پیام «سه منبع» دروغه، رک بگو دانلود خراب شد
             SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
+            if "youtube.com" in (url or "") or "youtu.be" in (url or ""):
+                _dl_src = "این ویدیوی یوتیوب"
+            elif dl.is_tiktok_url(url):
+                _dl_src = "این ویدیوی تیک‌تاک"
+            else:
+                _dl_src = "این ریلز"
             await ctx.bot.send_message(
                 chat_id,
-                "🎵 دانلود صدای این ریلز از اینستاگرام خراب شد (اتصال اینستا وسط کار قطع شد) — مشکل از تشخیص آهنگ نیست، هیچ صدایی دستم نرسید.\n\n"
+                f"🎵 دانلود صدای {_dl_src} خراب شد (اتصال وسط کار قطع شد) — مشکل از تشخیص آهنگ نیست، هیچ صدایی دستم نرسید.\n\n"
                 "چند لحظه دیگه دوباره دکمهٔ «پیدا کردن آهنگ» رو بزن؛ یا اگه یه تکه از شعرش رو یادته بفرست تا از روی اون پیداش کنم 🔍",
             )
             return False
@@ -9475,6 +9482,28 @@ async def button(update, ctx):
         except Exception:
             pass
         await execute_ig_song_extract(update, ctx, purl, pinf, start_at=0.0)
+        return
+
+    # ─── یوتیوب: پیدا کردن آهنگ (مثل ریلز — از روی صدای ویدیو) ───
+    if data == "ytfind":
+        if not s:
+            await ctx.bot.send_message(chat_id, "منقضی شده — لینک رو دوباره بفرست")
+            return
+        _cur_yt = s.get("_cur") or {}
+        _url_yt = _cur_yt.get("url") or s.get("url")
+        _inf_yt = _cur_yt.get("inf") or s.get("inf")
+        if not _url_yt:
+            await q.answer("منقضی شده — لینک رو دوباره بفرست", show_alert=True)
+            return
+        s["awaiting_song_start"] = {"url": _url_yt, "inf": _inf_yt}
+        _kb_yt = InlineKeyboardMarkup([
+            [InlineKeyboardButton("⏮ از اول بگیر", callback_data="songstart:0")],
+        ])
+        await tg_call(
+            ctx.bot.send_message, chat_id,
+            "🎧 از چه ثانیه‌ای آهنگو تشخیص بدم؟\n"
+            "عددشو بنویس (مثلاً 20 یا 0:20) — یا دکمه‌ی از اول رو بزن 👇",
+            reply_markup=_kb_yt)
         return
 
     # ─── Instagram: پیدا کردن آهنگ کامل ───
