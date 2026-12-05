@@ -6306,7 +6306,8 @@ def _song_full_markup(job, existing=None):
             "ytid": job.get("ytid") or None,
         })
         rows = [list(r) for r in
-                _music.song_action_buttons(sid, _music.DEFAULT_QUALITY).inline_keyboard]
+                _music.song_action_buttons(
+                    sid, job.get("audio_quality") or _music.DEFAULT_QUALITY).inline_keyboard]
         if existing:
             for r in existing.inline_keyboard:
                 cb = (r[0].callback_data or "") if r else ""
@@ -7564,9 +7565,10 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         q_hdr = f"📋 {queue_info['idx']}/{queue_info['total']}\n"
     prog_msg = await ctx.bot.send_message(chat_id, f"{q_hdr}⬇️ 0.0%", reply_markup=kb)
 
-    # انتخاب کیفیت صدا — مثل اسپاتیفای، برای همه‌ی مسیرهای دانلود آهنگ:
-    # کیفیت ذخیره‌شده بی‌سروصدا اعمال می‌شه؛ صف/بچ سؤال نمی‌پرسه؛ وگرنه
-    # قبل از شروع دانلود از خود کاربر می‌پرسه (128/192/320).
+    # انتخاب کیفیت صدا برای همه‌ی مسیرهای دانلود آهنگ (دستور پرهام
+    # ۲۰۲۶-۱۲-۰۵): دانلودِ دستی همیشه اول از کاربر می‌پرسه (128/192/320) —
+    # کیفیت ذخیره‌شده فقط فال‌بکِ بی‌پاسخی و مسیرهای خودکاره، نه جای سؤال.
+    # آهنگی که بات خودش پیدا کرده (ریلز) و صف/بچ سؤال نمی‌پرسن (سرعت).
     if job.get("is_audio") and not job.get("audio_quality"):
         _uid = update.effective_user.id if update.effective_user else None
         _saved_q = None
@@ -7574,14 +7576,12 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             _saved_q = _music.get_user_quality(_uid) if _uid else None
         except Exception:
             _saved_q = None
-        if _saved_q:
-            job["audio_quality"] = _saved_q
-        elif job.get("auto_picked"):
+        if job.get("auto_picked"):
             # آهنگی که بات خودش پیدا کرده (مثلاً از ریلز) نباید پشت سؤال
             # کیفیت وایسه — سرعت مهم‌تره؛ دکمه‌ی «کیفیت دیگه» زیر آهنگ هست.
-            job["audio_quality"] = _music.DEFAULT_QUALITY
+            job["audio_quality"] = _saved_q or _music.DEFAULT_QUALITY
         elif queue_info is not None or (SESS.get(chat_id) or {}).get("mode") == "batch":
-            job["audio_quality"] = _music.DEFAULT_QUALITY
+            job["audio_quality"] = _saved_q or _music.DEFAULT_QUALITY
         else:
             import uuid as _uuid
             _hk = _uuid.uuid4().hex[:8]
@@ -7593,7 +7593,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     reply_markup=_music.quality_keyboard("hq", _hk))
                 job["audio_quality"] = await asyncio.wait_for(_fut, timeout=45)
             except Exception:
-                job["audio_quality"] = _music.DEFAULT_QUALITY
+                job["audio_quality"] = _saved_q or _music.DEFAULT_QUALITY
             finally:
                 _PENDING_HQ.pop(_hk, None)
             try:
@@ -9180,9 +9180,10 @@ async def button(update, ctx):
                 job["send_to_telegram"] = True
                 job["ig_kind"] = "reel"
             jobs.append(job)
-        # انتخاب کیفیت صدا برای آهنگ‌ها — مثل اسپاتیفای: اگه کیفیت ذخیره‌شده
-        # نداره، اول بپرس (128/192/320)، بعد جاب‌ها رو اجرا کن.
-        if any(j.get("is_audio") for j in jobs) and not _music.get_user_quality(_quid):
+        # انتخاب کیفیت صدا برای آهنگ‌ها: همیشه اول بپرس (128/192/320)،
+        # بعد جاب‌ها رو اجرا کن (دستور پرهام ۲۰۲۶-۱۲-۰۵: سؤال کیفیت برگرده؛
+        # کیفیت ذخیره‌شده فقط فال‌بکه، جای سؤال رو نمی‌گیره).
+        if any(j.get("is_audio") for j in jobs):
             import uuid as _uuid
             _bk = _uuid.uuid4().hex[:8]
             s["pending_bq"] = {"key": _bk, "jobs": jobs, "mode": s.get("mode")}
@@ -9247,9 +9248,8 @@ async def button(update, ctx):
             await q.message.delete()
         except Exception:
             pass
-        # انتخاب کیفیت صدا برای آهنگ (اینستا/بچ) — مثل اسپاتیفای
-        if job.get("is_audio") and (s.get("mode") == "batch" or is_ig) \
-                and not _music.get_user_quality(_quid):
+        # انتخاب کیفیت صدا برای آهنگ (اینستا/بچ) — همیشه بپرس
+        if job.get("is_audio") and (s.get("mode") == "batch" or is_ig):
             import uuid as _uuid
             _bk = _uuid.uuid4().hex[:8]
             s["pending_bq"] = {"key": _bk, "jobs": [job], "mode": s.get("mode")}
