@@ -54,6 +54,7 @@ _CB_PERM = {
     "ig_audio": "dl_any", "ig_video_menu": "dl_any", "audio_toggle": "dl_any",
     "music_search": "dl_any",
     "songstart": "dl_any",  # دکمه‌ی «⏮ از اول بگیر» — شروع واقعی تشخیص آهنگ
+    "ytfind": "dl_any",  # دکمه‌ی «🎵 پیدا کردن آهنگ» توی منوی یوتیوب
     "pref": "dl_any",  # بله/خیرِ «قبلاً برای این لینک انتخاب کرده بودی؟»
     # دکمه‌های هفت‌تایی روی آهنگِ فرستاده‌شده (lyr/tr/lrc/sim = اطلاعاتی)
     "lyr": "dl_any", "tr": "dl_any", "lrc": "dl_any", "sim": "dl_any",
