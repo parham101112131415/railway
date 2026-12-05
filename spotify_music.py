@@ -1345,6 +1345,10 @@ def register_track_info(info):
     key = _uuid.uuid4().hex[:10]
     _pending[key] = {
         "title": info.get("title") or "", "artist": info.get("artist") or "",
+        # فرم لاتین عنوان/خواننده (از عنوان یوتیوب) — برای LRC: کاتالوگ
+        # LRCLIB فقط رکورد لاتین داره و با عنوان فارسی هیچی پیدا نمی‌شه.
+        "latin_title": info.get("latin_title") or "",
+        "latin_artist": info.get("latin_artist") or "",
         "cover_url": info.get("cover_url"), "album": info.get("album"),
         "year": info.get("year"), "duration": info.get("duration"),
         "track_no": None, "sid": f"q:{key}", "ytid": info.get("ytid"),
@@ -1862,6 +1866,15 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text("نتونستم اسم آهنگ رو بگیرم 😕")
             return
         lrc = await loop.run_in_executor(None, get_synced_lyrics, title, artist)
+        if not lrc:
+            # عنوان/خواننده‌ی فارسی تو کاتالوگ لاتین LRCLIB پیدا نمی‌شه؛
+            # اگه فرم لاتین عنوان یوتیوب ثبت شده بود، با اون دوباره بگرد.
+            _lt = (info or {}).get("latin_title") or ""
+            _la = (info or {}).get("latin_artist") or ""
+            if _lt and (_lt, _la) != (title, artist):
+                lrc = await loop.run_in_executor(None, get_synced_lyrics, _lt, _la)
+                if lrc:
+                    title, artist = _lt, _la
         if not lrc:
             await q.message.reply_text("متن همگام‌شده برای این آهنگ پیدا نشد 😕")
             return
