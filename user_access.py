@@ -53,9 +53,14 @@ _CB_PERM = {
     "ch": "dl_any", "show_chapters": "dl_any",
     "ig_audio": "dl_any", "ig_video_menu": "dl_any", "audio_toggle": "dl_any",
     "music_search": "dl_any",
+    "songstart": "dl_any",  # دکمه‌ی «⏮ از اول بگیر» — شروع واقعی تشخیص آهنگ
+    "pref": "dl_any",  # بله/خیرِ «قبلاً برای این لینک انتخاب کرده بودی؟»
+    # دکمه‌های هفت‌تایی روی آهنگِ فرستاده‌شده (lyr/tr/lrc/sim = اطلاعاتی)
+    "lyr": "dl_any", "tr": "dl_any", "lrc": "dl_any", "sim": "dl_any",
     "qt": "dl_any",  # refined below for audio/subs
     # audio-only / subtitles / clip / batch
     "bq": "dl_audio", "hq": "dl_audio",
+    "nc": "dl_audio", "sl": "dl_audio", "rq": "dl_audio",  # تند/کند/کیفیت دیگه = فایل صوتی تازه
     "clip": "dl_clip",
     "sub": "dl_subs", "sublang": "dl_subs", "subx": "dl_subs",
     "batch_mode": "dl_batch", "batch_all": "dl_batch", "batch_skip": "dl_batch",
