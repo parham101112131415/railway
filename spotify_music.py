@@ -39,7 +39,9 @@ APPLE_RE = re.compile(r"music\.apple\.com/[a-z]{2}/(?:album|song)/[^/\s]+/(\d+)(
 DEEZER_RE = re.compile(r"deezer\.com/(?:[a-z]{2}/)?track/(\d+)")
 URL_RE = re.compile(r"https?://[^\s]+")
 
-DATA_DIR = os.environ.get("DATA_DIR", "/tmp/spotibot_data")
+# اگر DATA_DIR ست نشده ولی والیوم پایدار /data هست (ریلوی)، تنظیمات روی
+# همون والیوم می‌رن — /tmp با هر ریدیپلوی پاک می‌شه و تنظیم ۳۲۰ گم می‌شد.
+DATA_DIR = os.environ.get("DATA_DIR") or ("/data" if os.path.isdir("/data") else "/tmp/spotibot_data")
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 STATS_FILE = os.path.join(DATA_DIR, "stats.json")
 # ADMIN_ID replaced by OWNER_IDS (set by bridge_bot)
