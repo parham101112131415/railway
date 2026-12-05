@@ -4808,6 +4808,11 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                             # فایل‌ها دانلود شدن ولی صداشون با صدای منبع
                             # نخوند — عمداً نفرستادیم؛ لیست رو نشون بده
                             # تا خودش اگه یکیش درسته انتخاب کنه.
+                            # اسنیپت رو دوباره برگردون تو کش تا کلیک روی
+                            # لیست هم وریفای بشه (finally ته تابع پاکش نکنه).
+                            if _vref and verify_url:
+                                _SONG_VERIFY_SRC[verify_url] = _vref
+                                _vref = None
                             kb3 = []
                             for i, e in enumerate(entries[:5]):
                                 _t3 = e.get("title") or "بدون عنوان"
@@ -10064,6 +10069,12 @@ async def button(update, ctx):
         except Exception:
             pass
         job = await _job_from_music_pick(chat_id, ctx, chosen)
+        # وریفای قبل از ارسال (قانون پرهام): اگه این آهنگ از مسیر «پیدا کردن
+        # آهنگ» اومده، اسنیپت صدای منبع رو به جاب بچسبون تا run_single_job
+        # قبل از ارسال با فایل دانلودشده مقایسه‌ش کنه؛ نخوند → نفرست.
+        _vsrc = _SONG_VERIFY_SRC.pop(s.get("url") or "", None)
+        if _vsrc and job.get("is_audio"):
+            job["verify_ref"] = _vsrc
         _gurl = s.get("_ig_music_results_genesis_url")
         if _gurl:
             _attach_genesis_retry(job, _gurl)
@@ -10166,6 +10177,11 @@ async def button(update, ctx):
         except Exception:
             pass
         job = await _job_from_music_pick(chat_id, ctx, chosen)
+        # وریفای قبل از ارسال (قانون پرهام): مثل مسیر igms — اسنیپت صدای
+        # منبع رو به جاب بچسبون تا قبل از ارسال مقایسه بشه.
+        _vsrc = _SONG_VERIFY_SRC.pop(s.get("url") or "", None)
+        if _vsrc and job.get("is_audio"):
+            job["verify_ref"] = _vsrc
         sess = SESS.get(chat_id) or {}
         if sess.get("mode") == "batch":
             sess.setdefault("jobs", []).append(job)
