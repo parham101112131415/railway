@@ -6569,6 +6569,45 @@ def _reel_shortcode(url):
     return m.group(1) if m else None
 
 
+def _latin_pair_from_yt_title(t):
+    """از عنوان یوتیوب (مثل «Hayedeh - Tou Negah Kon | هایده - تو نگاه کن»)
+    بخش لاتین «خواننده - عنوان» رو بیرون بکش؛ برای LRC (کاتالوگ لاتین
+    LRCLIB با عنوان فارسی هیچی پیدا نمی‌کنه). برمی‌گردونه (title, artist)."""
+    if not t:
+        return "", ""
+    for seg in re.split(r"[|｜]", t):
+        seg = seg.strip()
+        if not seg or not re.search(r"[A-Za-z]", seg):
+            continue
+        if " - " in seg:
+            a, tt = seg.split(" - ", 1)
+            a, tt = a.strip(), tt.strip()
+            if a and tt and re.search(r"[A-Za-z]", tt):
+                return tt, a
+    return "", ""
+
+
+async def _send_mismatch_list(update, ctx, chat_id, entries, cb_prefix, result_key):
+    """روی کلیکِ لیست، وریفای نخوند (فایل دانلودشده با صدای منبع یکی نیست)
+    → پیام صادقانه + همون لیست کاندیدها تا خودش اگه یکیش درسته انتخاب کنه."""
+    kb = []
+    for i, e in enumerate((entries or [])[:5]):
+        _t = e.get("title") or "بدون عنوان"
+        _d = e.get("duration")
+        _ds = ""
+        if _d:
+            _m, _s = divmod(int(_d), 60)
+            _ds = f" ({_m}:{_s:02d})"
+        kb.append([InlineKeyboardButton(f"🎵 {_t}{_ds}", callback_data=f"{cb_prefix}:{i}")])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data=f"{cb_prefix}:cancel")])
+    SESS.setdefault(chat_id, {})[result_key] = (entries or [])[:5]
+    await ctx.bot.send_message(
+        chat_id,
+        "🤔 یه آهنگ با این اسم پیدا کردم، ولی وقتی صداش رو با صدای ریلز/ویدیو مقایسه کردم بهش نخورد — واسه همین نفرستادمش که آهنگ اشتباهی دستت نرسه.\n"
+        "اگه یکی از اینا درسته خودت انتخاب کن:",
+        reply_markup=InlineKeyboardMarkup(kb))
+
+
 def _song_full_markup(job, existing=None):
     """دکمه‌های کامل آهنگ (متن/ترجمه/LRC/مشابه/تند/کند/کیفیت دیگه) رو به
     مارک‌آپ یه جاب آهنگ وصل می‌کنه — برای همه‌ی آهنگ‌ها، نه فقط اسپاتیفای.
@@ -6581,9 +6620,11 @@ def _song_full_markup(job, existing=None):
             for r in existing.inline_keyboard:
                 if r and (r[0].callback_data or "").startswith("lyr:"):
                     return existing  # قبلاً دکمه‌های کامل وصل شده
+        _lt, _la = _latin_pair_from_yt_title((job.get("inf") or {}).get("title") or "")
         sid = _music.register_track_info({
             "title": title,
             "artist": (job.get("tag_artist") or "").strip(),
+            "latin_title": _lt, "latin_artist": _la,
             "cover_url": job.get("tag_cover_url"),
             "ytid": job.get("ytid") or None,
         })
@@ -10084,8 +10125,11 @@ async def button(update, ctx):
             s["idx"] = s.get("idx", 0) + 1
             await process_next_in_batch(update, ctx)
         else:
-            await run_single_job(update, ctx, job)
-            await send_spotify_link_if_available(chat_id, ctx, chosen.get("title") or "")
+            _res = await run_single_job(update, ctx, job)
+            if _res == "__mismatch__":
+                await _send_mismatch_list(update, ctx, chat_id, results, "igms", "_ig_music_results")
+            else:
+                await send_spotify_link_if_available(chat_id, ctx, chosen.get("title") or "")
         return
 
     if data == "music_search":
@@ -10188,8 +10232,11 @@ async def button(update, ctx):
             sess["idx"] = sess.get("idx", 0) + 1
             await process_next_in_batch(update, ctx)
         else:
-            await run_single_job(update, ctx, job)
-            await send_spotify_link_if_available(chat_id, ctx, chosen.get("title") or "")
+            _res = await run_single_job(update, ctx, job)
+            if _res == "__mismatch__":
+                await _send_mismatch_list(update, ctx, chat_id, results, "ms", "_music_results")
+            else:
+                await send_spotify_link_if_available(chat_id, ctx, chosen.get("title") or "")
         return
 
     if data.startswith("sub:"):
