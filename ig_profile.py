@@ -44,6 +44,10 @@ _MENTION_RE = re.compile(r"@([A-Za-z0-9._]{2,30})")
 _RESERVED_SEGMENTS = {
     "p", "reel", "reels", "stories", "explore", "accounts", "direct",
     "tv", "www", "about", "developer", "legal", "web", "graphql",
+    "share", "s", "invite", "nametag", "qr", "blog", "help", "privacy",
+    "terms", "business", "creators", "download", "locations", "hashtag",
+    "challenge", "auth", "api", "emails", "directory", "press", "jobs",
+    "music", "highlights",
 }
 
 _cache = {}
