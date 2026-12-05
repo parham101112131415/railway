@@ -6127,7 +6127,7 @@ def _song_fid_key(url, title, artist, vid=None):
     return None
 
 
-def _song_fid_get(job):
+def _song_fid_get(job, want_quality=None):
     try:
         inf = job.get("inf") or {}
         key = _song_fid_key(job.get("url"), job.get("tag_title"),
@@ -6136,6 +6136,17 @@ def _song_fid_get(job):
             return None
         ent = _song_fid_load().get(key)
         if ent and ent.get("file_id"):
+            if want_quality is not None:
+                # ورودی‌های قدیمی فیلد کیفیت ندارن — با پیش‌فرض قدیمی (192)
+                # حساب می‌شن؛ کش ۱۹۲ هرگز جواب درخواست ۳۲۰ نیست.
+                try:
+                    _sq = int(ent.get("quality") or _music.DEFAULT_QUALITY)
+                    _wq = int(want_quality)
+                except Exception:
+                    return ent
+                if _sq < _wq:
+                    print(f"[fastlane] کش آهنگ رد شد: {_sq} < {_wq} برای {key}", flush=True)
+                    return None
             return ent
     except Exception:
         pass
@@ -6154,6 +6165,7 @@ def _song_fid_put(job, file_id):
                       "title": job.get("tag_title") or "",
                       "artist": job.get("tag_artist") or "",
                       "duration": inf.get("duration"),
+                      "quality": job.get("audio_quality") or _music.DEFAULT_QUALITY,
                       "ts": time.time()}
         if len(cache) > 1000:
             old = sorted(cache, key=lambda x: cache[x].get("ts", 0))
@@ -7512,12 +7524,24 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 job.get("tag_artist") or "", _base0, int(_wd0) if _wd0 else None))
         except Exception:
             pass
-        _fid_ent = _song_fid_get(job)
+        # کیفیت درخواستی برای لاین سریع: ذخیره‌شده یا پیش‌فرض — کشی که
+        # کیفیتش از این کمتره (مثلاً ۱۹۲ برای درخواست ۳۲۰) استفاده نمی‌شه.
+        _req_q = None
+        try:
+            _uid0 = update.effective_user.id if update.effective_user else None
+            _req_q = _music.get_user_quality(_uid0) if _uid0 else None
+        except Exception:
+            _req_q = None
+        _req_q = _req_q or _music.DEFAULT_QUALITY
+        _fid_ent = _song_fid_get(job, _req_q)
         if not _fid_ent and queue_info is None and not job.get("no_genesis_harvest"):
             _hfid = await _harvest_from_genesis(job)
             if _hfid:
-                _fid_ent = {"file_id": _hfid, "src": "genesis",
-                            "duration": (job.get("inf") or {}).get("duration")}
+                # کیفیت فایل جنسیس نامعلومه — مثل پیش‌فرض (۱۹۲) حساب می‌شه؛
+                # برای درخواست بالاتر (۳۲۰) کش جنسیس استفاده نمی‌شه.
+                if int(_req_q) <= int(_music.DEFAULT_QUALITY):
+                    _fid_ent = {"file_id": _hfid, "src": "genesis",
+                                "duration": (job.get("inf") or {}).get("duration")}
         if _fid_ent:
             try:
                 _exact = _fid_ent.get("src") == "genesis"
@@ -7540,9 +7564,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         await ctx.bot.edit_message_caption(
                             chat_id=chat_id,
                             message_id=sent_msg.message_id,
-                            caption=_music.build_caption(
-                                _full,
-                                job.get("audio_quality") or _music.DEFAULT_QUALITY))
+                            caption=_music.build_caption(_full, _req_q))
                     except Exception as e:
                         print(f"[fastlane] ویرایش کپشن ناموفق: {e}", flush=True)
                     try:
