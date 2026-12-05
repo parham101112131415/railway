@@ -1465,20 +1465,16 @@ async def handle_track_request(message, sid, ctx, quality=None):
     queued = lock.locked()
     async with lock:
         loop = asyncio.get_running_loop()
-        if not quality:
-            quality = get_user_quality(uid)
+        info = await loop.run_in_executor(None, spotify_track_info, sid)
+        if not info:
+            await message.reply_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
+            return
         if quality:
-            info = await loop.run_in_executor(None, spotify_track_info, sid)
-            if not info:
-                await message.reply_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
-                return
             info["sid"] = sid
             await send_track(message.chat_id, info, quality, ctx, reply_to=message)
         else:
-            info = await loop.run_in_executor(None, spotify_track_info, sid)
-            if not info:
-                await message.reply_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
-                return
+            # همیشه کیفیت رو بپرس (دستور پرهام ۲۰۲۶-۱۲-۰۵) — کیفیت
+            # ذخیره‌شده جای سؤال رو نمی‌گیره.
             await message.reply_text(
                 f"🎵 {info['artist']} – {info['title']}\nکیفیت رو انتخاب کن:",
                 reply_markup=quality_keyboard("mq", sid))
@@ -1619,15 +1615,14 @@ async def handle_single_url(message, url, ctx):
             if not info:
                 await message.reply_text("نتونستم اطلاعات لینک اپل موزیک رو بگیرم 😕")
                 return True
-            if not get_user_quality(uid):
-                import uuid as _uuid
-                key = _uuid.uuid4().hex[:8]
-                _pending[key] = info
-                await message.reply_text(
-                    f"🎵 {info['artist']} – {info['title']}\nکیفیت رو انتخاب کن:",
-                    reply_markup=quality_keyboard("mqam", key))
-                return True
-            await send_track(message.chat_id, info, quality, ctx, reply_to=message)
+            # اپل موزیک هم همیشه کیفیت می‌پرسه (دستور پرهام ۲۰۲۶-۱۲-۰۵)
+            import uuid as _uuid
+            key = _uuid.uuid4().hex[:8]
+            _pending[key] = info
+            await message.reply_text(
+                f"🎵 {info['artist']} – {info['title']}\nکیفیت رو انتخاب کن:",
+                reply_markup=quality_keyboard("mqam", key))
+            return True
         elif action == "deezer":
             info = await loop.run_in_executor(None, deezer_track_info, payload)
             if not info:
