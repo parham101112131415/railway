@@ -1974,11 +1974,45 @@ def load_ig_catalog():
     return []
 
 
+def _ig_catalog_persist_file(path):
+    """فایل کاتالوگ رو روی والیوم (DATA_DIR/ig_files) کپی می‌کنه تا با
+    ریدیپلوی/بازسازی کانتینر پاک نشه. ریشه‌ی باگ ۲۰۲۶-۱۲-۰۷: کاتالوگ
+    روی والیوم بود ولی فایل‌ها توی DOWNLOAD_DIR کانتینر می‌موندن؛ هر
+    ریدیپلوی فایل‌ها رو می‌برد و «ساخت لینک» همیشه 📭 خالی نشون می‌داد،
+    درحالی‌که ایندکس پر بود. خروجی: مسیر پایدار (یا همون مسیر قبلی)."""
+    try:
+        if not path or not os.path.isfile(path):
+            return path
+        data_root = os.path.abspath(DATA_DIR)
+        if os.path.abspath(path).startswith(data_root + os.sep):
+            return path
+        dest_dir = os.path.join(DATA_DIR, "ig_files")
+        os.makedirs(dest_dir, exist_ok=True)
+        base = os.path.basename(path)
+        dest = os.path.join(dest_dir, base)
+        if os.path.exists(dest) and os.path.getsize(dest) == os.path.getsize(path):
+            return dest
+        if os.path.exists(dest):
+            stem, ext = os.path.splitext(base)
+            dest = os.path.join(
+                dest_dir, f"{stem}_{int(os.path.getsize(path))}{ext}")
+            if os.path.exists(dest) and os.path.getsize(dest) == os.path.getsize(path):
+                return dest
+        shutil.copy2(path, dest)
+        print(f"[ig_catalog] فایل روی والیوم کپی شد: {dest}", flush=True)
+        return dest
+    except Exception as e:
+        print(f"[ig_catalog] persist failed: {type(e).__name__}", flush=True)
+        return path
+
+
 def save_ig_catalog_entry(entry):
     """entry: path, title, kind (song|reel), url"""
     try:
         cat = load_ig_catalog()
         entry = dict(entry)
+        if entry.get("path"):
+            entry["path"] = _ig_catalog_persist_file(entry["path"])
         entry["saved_at"] = _now_tehran().isoformat()
         entry["id"] = entry.get("id") or f"ig{int(_now_tehran().timestamp())}{len(cat)}"
         cat.insert(0, entry)
@@ -2061,7 +2095,8 @@ def create_share(path, title, kind, max_uses, expire_hours, password=None, file_
     سهم جدید بساز و لینک معتبر برگردون.
     password: اگه باشه گیرنده باید رمز بزنه (فقط ریلز/آهنگ اینستا).
     """
-    if not path or not os.path.exists(path):
+    _fid = file_id or get_ig_catalog_file_id(path)
+    if (not path or not os.path.exists(path)) and not _fid:
         return None, "فایل روی گوشی پیدا نشد"
     shares = load_shares()
     for _ in range(20):
@@ -2107,7 +2142,7 @@ def get_valid_share(share_id, password=None):
     if int(rec.get("used", 0)) >= int(rec.get("max_uses", 1)):
         return None, "limit", "🚫 ظرفیت استفاده از این لینک تموم شده."
     path = rec.get("path")
-    if not path or not os.path.exists(path):
+    if (not path or not os.path.exists(path)) and not rec.get("file_id"):
         return None, "missing", "فایل روی گوشی صاحب ربات دیگه نیست"
     need_pw = rec.get("password")
     if need_pw:
@@ -4939,7 +4974,7 @@ async def deliver_share(update, ctx, share_id, password=None):
     if err:
         await update.message.reply_text(err)
         return
-    path = rec["path"]
+    path = rec.get("path") or ""
     title = rec.get("title") or "فایل"
     kind = rec.get("kind") or "file"
     is_audio_file = kind == "song" or path.lower().endswith((".mp3", ".m4a", ".opus", ".ogg"))
@@ -4981,6 +5016,10 @@ async def deliver_share(update, ctx, share_id, password=None):
                 except Exception as e:
                     print(f"[share] file_id کاتالوگ ناموفق: {e}", flush=True)
                     sent_msg = None
+
+        if sent_msg is None and not (path and os.path.exists(path)):
+            await update.message.reply_text("❌ فایل این لینک دیگه در دسترس نیست.")
+            return
 
         if sent_msg is None:
             with open(path, "rb") as f:
@@ -5392,8 +5431,10 @@ async def _finalize_share_create(update, ctx, chat_id, expire_hours, password=No
 async def show_share_catalog(update, ctx):
     """لیست آهنگ‌ها و ریلزهای اینستا برای ساخت لینک."""
     cat = load_ig_catalog()
-    # فقط فایل‌های موجود
-    items = [c for c in cat if c.get("path") and os.path.exists(c["path"])]
+    # فایل موجود روی دیسک، یا file_id تلگرام (برای آیتم‌هایی که فایل
+    # لوکالشون با ریدیپلوی‌های قبلی رفته ولی خود فایل توی تلگرام هست)
+    items = [c for c in cat
+             if (c.get("path") and os.path.exists(c["path"])) or c.get("file_id")]
     if not items:
         await update.message.reply_text(
             "📭 هنوز ریلز یا آهنگی از اینستا ذخیره نشده.\n"
