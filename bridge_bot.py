@@ -1042,6 +1042,7 @@ def save_link_pref(url, job):
             "is_audio": bool(job.get("is_audio")),
             "fmt": job.get("fmt"),
             "ig_extract_song": bool(job.get("ig_extract_song")),
+            "ig_full_audio": bool(job.get("ig_full_audio")),
             "ig_kind": job.get("ig_kind"),
             "send_to_telegram": bool(job.get("send_to_telegram", False)),
             "caption": job.get("caption"),
@@ -1072,6 +1073,8 @@ def get_link_pref(url):
 def _pref_label(job):
     if job.get("ig_extract_song"):
         return "🎵 استخراج آهنگ"
+    if job.get("ig_full_audio"):
+        return "🔍 کامل‌ترین نسخه‌ی صدا"
     if job.get("is_audio"):
         return "🎵 فقط صدا (MP3)"
     fmt = job.get("fmt")
@@ -2369,6 +2372,7 @@ def build_ig_action_kb(batch=False, movie=True):
     kb = [[InlineKeyboardButton("🎵 استخراج آهنگ", callback_data="ig_audio")]]
     if movie:
         kb.append([InlineKeyboardButton("🎬 شناسایی فیلم", callback_data="ig_movie")])
+    kb.append([InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")])
     kb += [
         [InlineKeyboardButton("⬇️ دانلود ویدیو", callback_data="q:best")],
         [InlineKeyboardButton("⭐ انتخاب کیفیت", callback_data="ig_video_menu")],
@@ -6144,6 +6148,7 @@ async def _send_reel_cached(ctx, chat_id, msg, url):
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")],
         [InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")],
+        [InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")],
     ])
     try:
         await tg_call(ctx.bot.send_video, chat_id, ent["file_id"],
@@ -6989,6 +6994,7 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")],
         [InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")],
+        [InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")],
     ])
     try:
         sent = await tg_call(
@@ -7181,6 +7187,8 @@ async def start_single(update, ctx, url):
                 _kb = [[InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")]]
                 if any(e.get("is_video") for e in entries):
                     _kb.append([InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")])
+                if any(e.get("is_video") for e in entries):
+                    _kb.append([InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")])
                 try:
                     await ctx.bot.send_message(
                         chat_id,
@@ -7915,6 +7923,383 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
         _SONG_BUSY.pop(key, None)
 
 
+_FULLAUDIO_BUSY = {}
+_FULLAUDIO_LOOP_HINTS = (
+    "loop", "1 hour", "10 hours", "1hour", "10hour", "hour loop",
+    "لوپ", "تکرار", "1 ساعت", "۱۰ ساعت",
+)
+
+
+def _fullaudio_norm(e, source):
+    """یه entry خامِ جستجو رو به شکل استاندارد کاندیدا دربیار."""
+    if not isinstance(e, dict):
+        return None
+    eid = e.get("id")
+    url = e.get("url") or e.get("webpage_url")
+    if url and "http" not in str(url) and eid:
+        url = f"https://www.youtube.com/watch?v={eid}"
+    if not url:
+        return None
+    thumb = e.get("thumbnail")
+    if not thumb:
+        try:
+            thumb = (e.get("thumbnails") or [{}])[-1].get("url")
+        except Exception:
+            thumb = None
+    try:
+        dur = int(e.get("duration")) if e.get("duration") is not None else None
+    except Exception:
+        dur = None
+    return {
+        "url": url,
+        "title": (e.get("title") or "").strip(),
+        "duration": dur,
+        "uploader": e.get("uploader") or e.get("channel") or "",
+        "channel": e.get("channel") or e.get("uploader") or "",
+        "thumbnail": thumb,
+        "thumbnails": e.get("thumbnails") or [],
+        "id": eid,
+        "source": source,
+    }
+
+
+async def _fullaudio_ytsearch(q, count=10, use_cookies=False):
+    """جستجوی flat یوتیوب با yt-dlp (مثل _search_one توی
+    search_and_send_music_options)."""
+    try:
+        opts = dl.ydl_base(use_cookies=use_cookies)
+        opts["default_search"] = f"ytsearch{count}"
+        opts["noplaylist"] = True
+        opts["extract_flat"] = "in_playlist"
+        opts["ignoreerrors"] = True
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            result = await asyncio.to_thread(
+                ydl.extract_info, f"ytsearch{count}:{q}", False)
+        return [e for e in (result.get("entries") if result else []) if e]
+    except Exception as e:
+        print(f"[fullaudio] ytsearch ناموفق (q={q!r}): {type(e).__name__}", flush=True)
+        return []
+
+
+async def _fullaudio_scsearch(q, count=10):
+    """جستجوی ساندکلاد با yt-dlp (scsearch)."""
+    try:
+        opts = dl.ydl_base(use_cookies=False)
+        opts["default_search"] = f"scsearch{count}"
+        opts["noplaylist"] = True
+        opts["extract_flat"] = "in_playlist"
+        opts["ignoreerrors"] = True
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            result = await asyncio.to_thread(
+                ydl.extract_info, f"scsearch{count}:{q}", False)
+        return [e for e in (result.get("entries") if result else []) if e]
+    except Exception as e:
+        print(f"[fullaudio] scsearch ناموفق (q={q!r}): {type(e).__name__}", flush=True)
+        return []
+
+
+def _fullaudio_web_harvest_sync(q):
+    """جستجوی وب (DuckDuckGo HTML) برای لینک‌های یوتیوب/ساندکلادِ اضافه —
+    همون «گوگل و اینترنت» که پرهام خواست. فقط لینک جمع می‌کنه؛
+    متادیتا با yt-dlp خونده می‌شه. هر خطایی → []."""
+    try:
+        import requests as _rq
+        import urllib.parse as _up
+        r = _rq.get(
+            "https://html.duckduckgo.com/html/?q=" + _up.quote(q),
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"},
+            timeout=12, verify=False)
+        if r.status_code != 200:
+            return []
+        html = r.text
+        urls, seen = [], set()
+        for m in re.finditer(r"watch\?v=([A-Za-z0-9_-]{11})", html):
+            u = f"https://www.youtube.com/watch?v={m.group(1)}"
+            if u not in seen:
+                seen.add(u)
+                urls.append(u)
+        for m in re.finditer(r"soundcloud\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", html):
+            u = f"https://soundcloud.com/{m.group(1)}"
+            if u not in seen:
+                seen.add(u)
+                urls.append(u)
+        out = []
+        for u in urls[:5]:
+            try:
+                opts = dl.ydl_base(use_cookies=False)
+                opts["noplaylist"] = True
+                opts["ignoreerrors"] = True
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(u, download=False)
+                if info:
+                    out.append(info)
+            except Exception:
+                continue
+        return out
+    except Exception as e:
+        print(f"[fullaudio] web harvest ناموفق: {type(e).__name__}", flush=True)
+        return []
+
+
+async def _fullaudio_search_all(queries):
+    """همه‌ی منابع رو با همه‌ی عبارت‌ها می‌گرده: یوتیوب (innertube +
+    yt-dlp)، ساندکلاد، و وب. خروجی: لیست کاندیدای نرمال‌شده، بدون تکراری."""
+    entries, seen = [], set()
+
+    def _add(raw, source):
+        n = _fullaudio_norm(raw, source)
+        if not n:
+            return
+        k = n["url"]
+        if k in seen:
+            return
+        seen.add(k)
+        entries.append(n)
+
+    for q in (queries or [])[:3]:
+        # یوتیوب: اول innertube (سریع)، اگه خالی بود yt-dlp
+        try:
+            fast = await asyncio.to_thread(_yt_innertube_search, q, 20)
+        except Exception:
+            fast = []
+        if fast:
+            for e in fast:
+                _add(e, "youtube")
+        else:
+            for e in await _fullaudio_ytsearch(q, 10):
+                _add(e, "youtube")
+        # ساندکلاد
+        for e in await _fullaudio_scsearch(q, 10):
+            _add(e, "soundcloud")
+    # وب — فقط دو عبارت اول، برای اینکه بی‌نهایت طول نکشه
+    for q in (queries or [])[:2]:
+        for e in await asyncio.to_thread(_fullaudio_web_harvest_sync, q):
+            _add(e, "web")
+    print(f"[fullaudio] کاندیدا: {len(entries)} تا", flush=True)
+    return entries
+
+
+async def _fullaudio_pick_best(entries, vref):
+    """کاندیداها رو یکی‌یکی با کرومای صدای منبع مقایسه می‌کنه؛ فقط
+    sim ≥ 0.90 قبولن (قانون «دقیقاً خودش باشه») و از بین قبول‌شده‌ها،
+    طولانی‌ترین = کامل‌ترین نسخه. برمی‌گردونه (entry, sim) یا None."""
+    if not vref or not os.path.exists(vref):
+        return None
+    cands = []
+    for e in entries or []:
+        dur = e.get("duration") or 0
+        title = (e.get("title") or "").lower()
+        if dur and dur > 15 * 60:
+            continue
+        if any(h in title for h in _FULLAUDIO_LOOP_HINTS):
+            continue
+        cands.append(e)
+    scored = []
+    for e in cands[:6]:
+        url = e.get("url")
+        if not url:
+            continue
+        tmp = tempfile.mkdtemp(prefix="fa_cand_")
+        try:
+            got = None
+            for use_cookies in (False, True):
+                try:
+                    opts = dl.ydl_base(use_cookies=use_cookies)
+                    opts.update({
+                        "format": "worstaudio/worst",
+                        "outtmpl": os.path.join(tmp, "cand.%(ext)s"),
+                        "noplaylist": True,
+                        "quiet": True,
+                        "no_warnings": True,
+                    })
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        await asyncio.to_thread(ydl.download, [url])
+                    files = [os.path.join(tmp, f) for f in os.listdir(tmp)
+                             if os.path.isfile(os.path.join(tmp, f))]
+                    if files:
+                        got = files[0]
+                        break
+                except Exception:
+                    continue
+            if not got:
+                continue
+            sim = await asyncio.to_thread(_chroma_best_sim, vref, got)
+            print(f"[fullaudio] sim={sim:.3f} dur={e.get('duration')} "
+                  f"title={e.get('title')!r}", flush=True)
+            if sim >= _VERIFY_SIM_THRESHOLD:
+                scored.append((e, sim))
+        except Exception as ex:
+            print(f"[fullaudio] fingerprint خطا {e.get('title')!r}: "
+                  f"{type(ex).__name__}", flush=True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    if not scored:
+        return None
+    scored.sort(key=lambda t: ((t[0].get("duration") or 0), t[1]), reverse=True)
+    return scored[0]
+
+
+def _fullaudio_caption_query(inf):
+    """اولین خطِ معنادار کپشن ریلز رو به عبارت جستجو تبدیل می‌کنه —
+    هشتگ و ایموجی رو می‌ندازه، تا ۸۰ کاراکتر. برای صداهای میم که
+    موتورها نمی‌شناسنشون، این تنها سرنخِ قابل‌جستجوست."""
+    try:
+        text = (inf or {}).get("description") or (inf or {}).get("title") or ""
+        for line in str(text).splitlines():
+            line = re.sub(r"#\S+", " ", line)
+            line = re.sub(r"[^\w\s\u0600-\u06FF]", " ", line)
+            line = re.sub(r"\s+", " ", line).strip()
+            if len(line) >= 4:
+                return line[:80].strip()
+    except Exception:
+        pass
+    return None
+
+
+async def execute_ig_full_audio(update, ctx, url, inf):
+    """دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» — صدای ریلز رو می‌گیره، اسم
+    آهنگ رو با موتورهای تشخیص پیدا می‌کنه، یوتیوب + ساندکلاد + وب رو
+    با چند عبارت می‌گرده، هر کاندیدا رو با کرومای صدای ریلز مقایسه
+    می‌کنه و فقط نسخه‌ای رو می‌فرسته که دقیقاً همون صدا باشه؛ از بین
+    اونا طولانی‌ترین = کامل‌ترین نسخه. اگه هیچ‌کدوم دقیق نخوند، به‌جای
+    آهنگ غلط، لیست کاندیدا رو نشون می‌ده تا خودش انتخاب کنه."""
+    chat_id = update.effective_chat.id
+    key = (chat_id, url)
+    if key in _FULLAUDIO_BUSY:
+        try:
+            await ctx.bot.send_message(
+                chat_id,
+                "⏳ همین الان دارم کامل‌ترین نسخه‌ش رو می‌گردم — وقتی تموم شد می‌فرستم ☕")
+        except Exception:
+            pass
+        return False
+    _FULLAUDIO_BUSY[key] = True
+    wait_msg = None
+    audio_path = None
+    try:
+        wait_msg = await ctx.bot.send_message(
+            chat_id,
+            "🔍 دارم کامل‌ترین نسخه‌ی این صدارو می‌گردم...\n"
+            "یوتیوب، ساندکلاد و وب — هر چی پیدا شد با خود صدای ریلز مقایسه می‌شه.")
+        async def _status(text):
+            try:
+                await wait_msg.edit_text(text)
+            except Exception:
+                pass
+
+        # ۱) صدای ریلز (پیش‌استخراج یا دانلود)
+        try:
+            audio_path = _reel_audio_preload_get(url)
+            if audio_path:
+                print("[fullaudio] صدا از پیش‌استخراج آماده بود", flush=True)
+                t0 = time.time() - 2
+                raw_path = audio_path
+            else:
+                t0 = time.time() - 2
+                raw_path = await asyncio.to_thread(
+                    dl.download, url, None, True, None, None)
+        except Exception as e:
+            print(f"[fullaudio] دانلود صدا ناموفق: {e}", flush=True)
+            await _status("🎵 دانلود صدای این ریلز خراب شد — چند لحظه دیگه دوباره دکمه رو بزن.")
+            return False
+        if not audio_path:
+            audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
+        if not audio_path or not os.path.exists(audio_path):
+            await _status("🎵 دانلود صدای این ریلز خراب شد — چند لحظه دیگه دوباره دکمه رو بزن.")
+            return False
+
+        # ۲) تشخیص اسم آهنگ از روی صدا (اسنیپت وریفای رو هم با کلید url ذخیره می‌کنه)
+        search_query, audd_artist, audd_title, src, confident = await _identify_from_audio_file(
+            audio_path, url, on_status=_status, cache_key=url)
+
+        queries = []
+        def _addq(q):
+            q = (q or "").strip()
+            if q and q not in queries:
+                queries.append(q)
+        if search_query:
+            _addq(search_query)
+        try:
+            _emb = await asyncio.to_thread(_instagram_embed_song_name, url)
+        except Exception:
+            _emb = None
+        if _emb:
+            _addq(_emb[0])
+        _addq(extract_song_query(inf or {}))
+        # کپشن ریلز هم عبارت جستجوست — برای صداهای میم/وایرال که هیچ
+        # موتوری نمی‌شناسدشون، اسمِ صدا معمولاً توی خود کپشنه
+        # (مثل «حیدر بابا استاپ یالان استاپ»).
+        _addq(_fullaudio_caption_query(inf or {}))
+        if not queries:
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
+            SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
+            await ctx.bot.send_message(
+                chat_id,
+                "🎵 از هیچ‌کدوم از موتورهای تشخیص نتونستم اسم این صدا رو پیدا کنم، پس چیزی برای جستجو ندارم.\n\n"
+                "اگه یه تکه از شعرش رو یادته بفرست تا از روی اون پیداش کنم 🔍")
+            return False
+
+        # ۳) جستجوی کاندیدا — یوتیوب + ساندکلاد + وب
+        entries = await _fullaudio_search_all(queries)
+        if not entries:
+            await _status("❌ توی یوتیوب و ساندکلاد و وب هیچ نسخه‌ای از این صدا پیدا نشد.")
+            return False
+
+        # ۴) وریفای کاندیداها با کروما + انتخاب طولانی‌ترینِ دقیق
+        await _status(f"🔎 {len(entries)} کاندیدا پیدا شد — دارم تک‌تک با صدای ریلز مقایسه می‌کنم...")
+        vref = _SONG_VERIFY_SRC.get(url)
+        best = await _fullaudio_pick_best(entries, vref)
+        if not best:
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
+            SESS.setdefault(chat_id, {})["url"] = url
+            await _send_mismatch_list(update, ctx, chat_id, entries[:5],
+                                      "igms", "_ig_music_results")
+            return False
+        chosen, sim = best
+        _cd = chosen.get("duration")
+        _cds = f"{int(_cd) // 60}:{int(_cd) % 60:02d}" if _cd else "؟"
+        await _status(f"✅ نسخه‌ی کامل پیدا شد ({_cds}، تطابق {sim:.2f}) — دارم می‌فرستم...")
+
+        # ۵) ارسال نسخه‌ی کامل با گیت نهایی وریفای روی فایل واقعی
+        job = await make_song_download_job(
+            chosen, artist=audd_artist, title=audd_title, prefetch_lyrics=False)
+        job["auto_picked"] = True
+        _vref2 = _SONG_VERIFY_SRC.pop(url, None)
+        if _vref2:
+            job["verify_ref"] = _vref2
+        _attach_genesis_retry(job, url)
+        try:
+            await wait_msg.delete()
+        except Exception:
+            pass
+        result = await run_single_job(update, ctx, job, quiet_fail=True)
+        if result == "__mismatch__":
+            SESS.setdefault(chat_id, {})["url"] = url
+            await _send_mismatch_list(update, ctx, chat_id, entries[:5],
+                                      "igms", "_ig_music_results")
+            return False
+        if result:
+            await send_spotify_link_if_available(chat_id, ctx, search_query)
+            return True
+        await ctx.bot.send_message(
+            chat_id,
+            "❌ دانلود نسخه‌ی کامل ناموفق بود — چند لحظه دیگه دوباره دکمه رو بزن.")
+        return False
+    finally:
+        _FULLAUDIO_BUSY.pop(key, None)
+        try:
+            if audio_path and os.path.exists(audio_path):
+                os.remove(audio_path)
+        except Exception:
+            pass
+
+
 def _job_size_bytes(job):
     """حجم تقریبی جاب از info."""
     inf = job.get("inf") or {}
@@ -7930,6 +8315,9 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
     # جاب معوق استخراج آهنگ اینستا (از صف چندلینک)
     if job.get("ig_extract_song"):
         await execute_ig_song_extract(update, ctx, job.get("url"), job.get("inf") or {}, start_at=job.get("song_start"))
+        return None
+    if job.get("ig_full_audio"):
+        await execute_ig_full_audio(update, ctx, job.get("url"), job.get("inf") or {})
         return None
     url = job["url"]
     # لاین سریع (مکانیزم جنسیس): اطلاعات کامل آهنگ هم‌زمان با دانلود گرفته می‌شه
@@ -9186,6 +9574,7 @@ async def button(update, ctx):
                 "is_audio": bool(pref.get("is_audio")),
                 "fmt": pref.get("fmt"),
                 "ig_extract_song": bool(pref.get("ig_extract_song")),
+                "ig_full_audio": bool(pref.get("ig_full_audio")),
                 "ig_kind": pref.get("ig_kind"),
                 "send_to_telegram": bool(pref.get("send_to_telegram", False)),
                 "caption": pref.get("caption"),
@@ -9984,6 +10373,55 @@ async def button(update, ctx):
             "🎧 از چه ثانیه‌ای آهنگو تشخیص بدم؟\n"
             "عددشو بنویس (مثلاً 20 یا 0:20) — یا دکمه‌ی از اول رو بزن 👇",
             reply_markup=_kb)
+        return
+
+    # ─── Instagram: کامل‌ترین نسخه‌ی صدا (یوتیوب + ساندکلاد + وب، وریفای دقیق) ───
+    if data == "ig_fullaudio":
+        if not s:
+            await ctx.bot.send_message(chat_id, "منقضی شده — لینک‌ها رو دوباره بفرست")
+            return
+        cur = s.get("_cur") or {}
+        inf = cur.get("inf") or s.get("inf")
+        url = cur.get("url") or s.get("url")
+        if not inf or not url:
+            await ctx.bot.send_message(chat_id, "❌ اطلاعات ویدیو نیست — دوباره لینک بفرست")
+            return
+
+        if not getattr(q.message, "video", None):
+            try:
+                await q.message.delete()
+            except Exception:
+                pass
+
+        # چند لینک: فقط تو صف بذار — الان دانلود/تشخیص نکن
+        if s.get("mode") == "batch":
+            job = {
+                "url": url,
+                "inf": inf,
+                "is_audio": True,
+                "ig_full_audio": True,
+                "send_to_telegram": True,
+                "ig_kind": "song",
+            }
+            try:
+                save_link_pref(url, job)
+            except Exception:
+                pass
+            s.setdefault("jobs", []).append(job)
+            n = s.get("idx", 0) + 1
+            total = len(s.get("links") or [])
+            await tg_call(
+                ctx.bot.send_message,
+                chat_id,
+                f"✅ جستجوی نسخه‌ی کامل به صف اضافه شد ({n}/{total})\n"
+                f"بعد از انتخاب همه‌ی لینک‌ها، یکی‌یکی انجام می‌شه.",
+            )
+            s["idx"] = n
+            await process_next_in_batch(update, ctx)
+            return
+
+        await q.answer("🔍 دارم کامل‌ترین نسخه رو می‌گردم...")
+        await execute_ig_full_audio(update, ctx, url, inf)
         return
 
     # ─── Instagram: شناسایی فیلم با جستجوی تصویری واقعی گوگل لنز (SerpApi) ───
