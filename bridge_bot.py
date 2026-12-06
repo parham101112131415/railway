@@ -8500,6 +8500,23 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             })
         except Exception as e:
             print(f"[history] save failed: {e}", flush=True)
+        # حالت سرور محلی Bot API (پیش‌فرض روی ریلوی): فایل با مسیر فرستاده
+        # می‌شه و اسمش از روی اسم فایل روی دیسک برداشته می‌شه — پس برای
+        # آهنگ، خود فایل رو همین‌جا روی دیسک با اسم پاکیزه بازنام می‌کنیم
+        # تا آدیو دقیقاً هم‌نام فایل LRC برسه (دستور پرهام ۲۰۲۶-۱۲-۰۶).
+        if job.get("is_audio") and path and os.path.exists(path):
+            try:
+                _clean_bn = _music.safe_file_name(os.path.basename(path))
+                if _clean_bn and _clean_bn != os.path.basename(path):
+                    _np = os.path.join(os.path.dirname(path), _clean_bn)
+                    if os.path.exists(_np):
+                        os.remove(_np)
+                    os.replace(path, _np)
+                    path = _np
+                    if "path" in job:
+                        job["path"] = _np
+            except Exception:
+                pass
         # کاتالوگ اینستا برای ساخت لینک موقت (ریلز + آهنگ استخراج‌شده)
         # نکته: این بلاک قبلاً تو try/except نبود — اگه یه خط وسطش (مثلاً
         # media_id_from_url) خطا می‌داد، کل ذخیره‌سازی کاتالوگ بی‌صدا از دست
