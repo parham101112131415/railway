@@ -1359,6 +1359,22 @@ def register_track_info(info):
     return f"q:{key}"
 
 
+def note_audio_name(sid, file_name):
+    """اسم واقعی فایل آهنگی که تلگرام ذخیره کرده رو برای این sid نگه می‌داریم
+    تا فایل LRC دقیقاً با همون اسم ساخته بشه — پلیر فقط LRC هم‌نامِ فایل
+    آهنگ رو پیدا می‌کنه و می‌خونه (دستور پرهام ۲۰۲۶-۱۲-۰۶)."""
+    if not sid or not file_name:
+        return
+    key = sid[2:] if sid.startswith("q:") else sid
+    ent = _pending.get(key)
+    if not isinstance(ent, dict):
+        ent = {}
+        _pending[key] = ent
+    if ent.get("audio_name") != file_name:
+        ent["audio_name"] = file_name
+        _pending_save()
+
+
 def song_action_buttons(sid, quality):
     """دکمه‌های زیر آهنگ — یه منبع واحد برای همه‌ی مسیرهای ارسال آهنگ."""
     return InlineKeyboardMarkup([
@@ -1445,9 +1461,15 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
             if thumb_path:
                 with open(thumb_path, "rb") as tf:
                     kwargs["thumbnail"] = tf
-                    await ctx.bot.send_audio(chat_id=chat_id, **kwargs)
+                    sent = await ctx.bot.send_audio(chat_id=chat_id, **kwargs)
             else:
-                await ctx.bot.send_audio(chat_id=chat_id, **kwargs)
+                sent = await ctx.bot.send_audio(chat_id=chat_id, **kwargs)
+        # اسم واقعی فایل رو نگه می‌داریم تا LRC هم‌نام ساخته بشه.
+        try:
+            if sent is not None and getattr(sent, "audio", None):
+                note_audio_name(info.get("sid", ""), sent.audio.file_name)
+        except Exception:
+            pass
         try:
             for _p in chunk(build_dossier(info, fmeta), 4000):
                 await ctx.bot.send_message(chat_id=chat_id, text=_p)
@@ -1869,17 +1891,29 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not lrc:
             # عنوان/خواننده‌ی فارسی تو کاتالوگ لاتین LRCLIB پیدا نمی‌شه؛
             # اگه فرم لاتین عنوان یوتیوب ثبت شده بود، با اون دوباره بگرد.
+            # (فقط برای جستجو — اسم فایل با اسم واقعی آهنگ ساخته می‌شه.)
             _lt = (info or {}).get("latin_title") or ""
             _la = (info or {}).get("latin_artist") or ""
             if _lt and (_lt, _la) != (title, artist):
                 lrc = await loop.run_in_executor(None, get_synced_lyrics, _lt, _la)
-                if lrc:
-                    title, artist = _lt, _la
         if not lrc:
             await q.message.reply_text("متن همگام‌شده برای این آهنگ پیدا نشد 😕")
             return
+        # اسم فایل LRC باید عینِ اسم فایل آهنگ باشه، وگرنه پلیر نمی‌تونه
+        # پیداش کنه و به آهنگ وصلش کنه (دستور پرهام ۲۰۲۶-۱۲-۰۶).
+        _an = ""
+        if isinstance(info, dict):
+            _an = info.get("audio_name") or ""
+        if not _an:
+            _ent = _pending.get(sid)
+            if isinstance(_ent, dict):
+                _an = _ent.get("audio_name") or ""
+        if _an:
+            _fname = os.path.splitext(os.path.basename(_an))[0] + ".lrc"
+        else:
+            _fname = f"{artist} - {title}.lrc"
         tmpd = tempfile.mkdtemp(prefix="lrc_", dir="/tmp")
-        path = os.path.join(tmpd, f"{artist} - {title}.lrc".replace("/", "_")[:80])
+        path = os.path.join(tmpd, _fname.replace("/", "_")[:120])
         try:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(lrc)
