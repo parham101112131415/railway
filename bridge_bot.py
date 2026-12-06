@@ -3790,92 +3790,17 @@ def _chroma_best_sim(snippet_path, candidate_path) -> float:
         return -1.0
 
 
-async def identify_song_from_url(url, on_status=None, start_at=0.0):
-    """
-    صدای ویدیو رو فقط یک‌بار دانلود می‌کنه (نه دوبار مثل قبل) و به ترتیب امتحان
-    می‌کنه: ۱) اثرانگشت صدا با AudD / Shazam / ACRCloud (موازی، با خروج
-    زودهنگام) ۲) موتور کاور/ملودی ACR File Scanning (فقط وقتی هر سه fail شدن)
-    ۳) رونویسی متن/شعر و جستجو از روی اون.
-    on_status: تابع async اختیاری برای آپدیت پیام «در حال تشخیص...» بین مراحل.
-    برمی‌گردونه (query, artist, title, source, confident) — source یکی از
-    "audd"/"shazam"/"acrcloud"/"acr_cover"/"instagram"/"lyrics"/"download_error"/None
-    و confident یعنی تشخیص رو با اطمینان بالا می‌دونیم
-    (فقط وقتی AudD با score بالا تایید شده). وقتی confident=False هست،
-    صدا‌زننده به‌جای دانلود مستقیم باید لیست کاندیدا نشون بده تا کاربر خودش
-    انتخاب کنه (جلوگیری از دانلود آهنگ غلط مثل «Call My Name»).
-    """
-    if not url:
-        return None, None, None, None, False
-    try:
-        start_at = max(0.0, float(start_at or 0))
-    except Exception:
-        start_at = 0.0
-    print(f"[song-id] شروع تشخیص برای: {url}", flush=True)
-
-    # بهینه‌سازی ۱: کش نتایج — اگه این لینک قبلاً تشخیص داده شده، فوری برگردون
-    if not start_at:
-        cached = _song_cache_get(url)
-        if cached:
-            print(f"[song-id] از کش اومد: {cached[0]}", flush=True)
-            return cached
-
-    # بهینه‌سازی ۲: مسیر سریع اینستا — اسم آهنگ از خود صفحه (بدون دانلود صدا)
-    # فقط برای ریلزهایی که از موزیک کتابخونه اینستا استفاده کردن جواب میده
-    emb = None
-    if not start_at:
-        try:
-            emb = await asyncio.to_thread(_instagram_embed_song_name, url)
-        except Exception:
-            emb = None
-    if emb:
-        query, artist, title = emb
-        result = (query, artist, title, "instagram", True)
-        _song_cache_set(url, result)
-        return result
-
-    try:
-        # بهینه‌سازی ۶: اول چک کن صدا از قبل پیش‌استخراج شده یا نه
-        audio_path = _reel_audio_preload_get(url)
-        if audio_path:
-            print(f"[song-id] صدا از پیش‌استخراج آماده بود (بدون دانلود)", flush=True)
-            t0 = time.time() - 2
-            raw_path = audio_path
-        else:
-            t0 = time.time() - 2
-            raw_path = await asyncio.to_thread(dl.download, url, None, True, None, None)
-    except Exception as e:
-        print(f"[song-id] دانلود صدا ناموفق: {e}", flush=True)
-        return None, None, None, "download_error", False
-    if not audio_path:
-        audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
-    if not audio_path:
-        print(f"[song-id] دانلود صدا برای تشخیص چیزی نداد (raw_path={raw_path!r})", flush=True)
-        return None, None, None, "download_error", False
-    print(f"[song-id] صدا دانلود شد: {audio_path}", flush=True)
-    if start_at > 0:
-        # کاربر ثانیه‌ی شروع داده — فقط از همون‌جا به بعد (۳۰ ثانیه) تشخیص بده
-        _clip = f"{audio_path}.from{int(start_at)}.mp3"
-        try:
-            _proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y", "-ss", f"{start_at:.2f}", "-t", "30",
-                "-i", audio_path, "-vn", "-ac", "2", "-ar", "44100",
-                "-b:a", "128k", _clip,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL)
-            await asyncio.wait_for(_proc.communicate(), timeout=60)
-            if os.path.exists(_clip) and os.path.getsize(_clip) > 2000:
-                print(f"[song-id] برش از ثانیه‌ی {start_at:.0f}: {_clip}", flush=True)
-                audio_path = _clip
-            else:
-                print("[song-id] برش ناموفق → کل صدا", flush=True)
-        except Exception as e:
-            print(f"[song-id] برش خطا: {type(e).__name__} → کل صدا", flush=True)
-
+async def _identify_from_audio_file(audio_path, vkey, on_status=None, cache_key=None):
+    """هسته‌ی تشخیص آهنگ روی یک فایل صوتی آماده — همون موتوری که ریلز و
+    یوتیوب استفاده می‌کنن: استشِ صدای وریفای (با کلید vkey)، هر سه موتور
+    AudD/Shazam/ACRCloud موازی با قانون اجماع پرهام، بعد کاور ملودی ACR و
+    در آخر رونویسی شعر. برمی‌گردونه (query, artist, title, source, confident).
+    فایل audio_path رو پاک نمی‌کنه — پاک‌کردنش با صدا‌زننده‌ست."""
     # کپی از صدای منبع برای وریفای قبل از ارسال: فایل اصلی ته تابع پاک
     # می‌شه، این کپی جدا می‌مونه تا موقع دانلود کاندیدا صداش باهاش مقایسه
     # بشه (میکس هم‌اسم به‌جای آهنگ واقعی نره). سقف ۵۰ تا، قدیمی‌ترین حذف.
     try:
-        _old_same = _SONG_VERIFY_SRC.pop(url, None)
+        _old_same = _SONG_VERIFY_SRC.pop(vkey, None)
         if _old_same and os.path.exists(_old_same):
             try:
                 os.remove(_old_same)
@@ -3892,7 +3817,7 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
         _vfd, _vsrc_path = tempfile.mkstemp(prefix="vsrc_", suffix=".mp3")
         os.close(_vfd)
         shutil.copyfile(audio_path, _vsrc_path)
-        _SONG_VERIFY_SRC[url] = _vsrc_path
+        _SONG_VERIFY_SRC[vkey] = _vsrc_path
     except Exception as e:
         print(f"[song-id] ذخیره‌ی صدای وریفای ناموفق: {type(e).__name__}", flush=True)
 
@@ -4001,8 +3926,8 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 print(f"[song-id] AudD confident={confident} (score={audd_score:.2f}, real={bool(audd_res.get('_score_real'))}, votes={int(audd_res.get('votes') or 0)})", flush=True)
                 if confident:
                     result = (query, artist, title, "audd", True)
-                    if not start_at:
-                        _song_cache_set(url, result)
+                    if cache_key:
+                        _song_cache_set(cache_key, result)
                     return result
                 print("[song-id] AudD ضعیف بود → ادامه با بقیه", flush=True)
 
@@ -4021,8 +3946,8 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 else:
                     print("[song-id] Shazam تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
                 result = (query, artist, title, "shazam", confident)
-                if not start_at:
-                    _song_cache_set(url, result)
+                if cache_key:
+                    _song_cache_set(cache_key, result)
                 return result
 
         # اولویت ۳: ACRCloud
@@ -4039,8 +3964,8 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                 else:
                     print("[song-id] ACRCloud تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
                 result = (query, artist, title, "acrcloud", confident)
-                if not start_at:
-                    _song_cache_set(url, result)
+                if cache_key:
+                    _song_cache_set(cache_key, result)
                 return result
 
         # اولویت ۴: ACR File Scanning — موتور کاور/ملودی (engine 3).
@@ -4074,8 +3999,8 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
                       f"(score={_cscore:.0f}, confident={confident})", flush=True)
                 if _cscore >= 40:
                     result = (query, artist, title, "acr_cover", confident)
-                    if not start_at:
-                        _song_cache_set(url, result)
+                    if cache_key:
+                        _song_cache_set(cache_key, result)
                     return result
                 print("[song-id] ACR cover نمره‌ی خیلی پایین → رد شد", flush=True)
 
@@ -4118,6 +4043,95 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
 
         print("[song-id] رونویسی هم چیزی نداد → از کاربر متن آهنگ می‌خوایم", flush=True)
         return None, None, None, None, False
+    finally:
+        pass
+
+
+async def identify_song_from_url(url, on_status=None, start_at=0.0):
+    """
+    صدای ویدیو رو فقط یک‌بار دانلود می‌کنه (نه دوبار مثل قبل) و به ترتیب امتحان
+    می‌کنه: ۱) اثرانگشت صدا با AudD / Shazam / ACRCloud (موازی، با خروج
+    زودهنگام) ۲) موتور کاور/ملودی ACR File Scanning (فقط وقتی هر سه fail شدن)
+    ۳) رونویسی متن/شعر و جستجو از روی اون.
+    on_status: تابع async اختیاری برای آپدیت پیام «در حال تشخیص...» بین مراحل.
+    برمی‌گردونه (query, artist, title, source, confident) — source یکی از
+    "audd"/"shazam"/"acrcloud"/"acr_cover"/"instagram"/"lyrics"/"download_error"/None
+    و confident یعنی تشخیص رو با اطمینان بالا می‌دونیم
+    (فقط وقتی AudD با score بالا تایید شده). وقتی confident=False هست،
+    صدا‌زننده به‌جای دانلود مستقیم باید لیست کاندیدا نشون بده تا کاربر خودش
+    انتخاب کنه (جلوگیری از دانلود آهنگ غلط مثل «Call My Name»).
+    """
+    if not url:
+        return None, None, None, None, False
+    try:
+        start_at = max(0.0, float(start_at or 0))
+    except Exception:
+        start_at = 0.0
+    print(f"[song-id] شروع تشخیص برای: {url}", flush=True)
+
+    # بهینه‌سازی ۱: کش نتایج — اگه این لینک قبلاً تشخیص داده شده، فوری برگردون
+    if not start_at:
+        cached = _song_cache_get(url)
+        if cached:
+            print(f"[song-id] از کش اومد: {cached[0]}", flush=True)
+            return cached
+
+    # بهینه‌سازی ۲: مسیر سریع اینستا — اسم آهنگ از خود صفحه (بدون دانلود صدا)
+    # فقط برای ریلزهایی که از موزیک کتابخونه اینستا استفاده کردن جواب میده
+    emb = None
+    if not start_at:
+        try:
+            emb = await asyncio.to_thread(_instagram_embed_song_name, url)
+        except Exception:
+            emb = None
+    if emb:
+        query, artist, title = emb
+        result = (query, artist, title, "instagram", True)
+        _song_cache_set(url, result)
+        return result
+
+    try:
+        # بهینه‌سازی ۶: اول چک کن صدا از قبل پیش‌استخراج شده یا نه
+        audio_path = _reel_audio_preload_get(url)
+        if audio_path:
+            print(f"[song-id] صدا از پیش‌استخراج آماده بود (بدون دانلود)", flush=True)
+            t0 = time.time() - 2
+            raw_path = audio_path
+        else:
+            t0 = time.time() - 2
+            raw_path = await asyncio.to_thread(dl.download, url, None, True, None, None)
+    except Exception as e:
+        print(f"[song-id] دانلود صدا ناموفق: {e}", flush=True)
+        return None, None, None, "download_error", False
+    if not audio_path:
+        audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
+    if not audio_path:
+        print(f"[song-id] دانلود صدا برای تشخیص چیزی نداد (raw_path={raw_path!r})", flush=True)
+        return None, None, None, "download_error", False
+    print(f"[song-id] صدا دانلود شد: {audio_path}", flush=True)
+    if start_at > 0:
+        # کاربر ثانیه‌ی شروع داده — فقط از همون‌جا به بعد (۳۰ ثانیه) تشخیص بده
+        _clip = f"{audio_path}.from{int(start_at)}.mp3"
+        try:
+            _proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-ss", f"{start_at:.2f}", "-t", "30",
+                "-i", audio_path, "-vn", "-ac", "2", "-ar", "44100",
+                "-b:a", "128k", _clip,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(_proc.communicate(), timeout=60)
+            if os.path.exists(_clip) and os.path.getsize(_clip) > 2000:
+                print(f"[song-id] برش از ثانیه‌ی {start_at:.0f}: {_clip}", flush=True)
+                audio_path = _clip
+            else:
+                print("[song-id] برش ناموفق → کل صدا", flush=True)
+        except Exception as e:
+            print(f"[song-id] برش خطا: {type(e).__name__} → کل صدا", flush=True)
+
+    try:
+        return await _identify_from_audio_file(
+            audio_path, url, on_status=on_status,
+            cache_key=None if start_at else url)
     finally:
         try:
             if audio_path and os.path.exists(audio_path):
@@ -10720,63 +10734,81 @@ async def finalize_job(update, ctx, job, del_msg=None):
 
 
 async def handle_voice(update, ctx):
-    """ویس → AudD → جستجو و دانلود آهنگ."""
+    """ویس/فایل صوتی → تمیزکاری صدا → همون موتور تشخیص ریلز (AudD+Shazam+
+    ACRCloud موازی + کاور ملودی + رونویسی) → دانلود آهنگ با وریفای صدا قبل
+    از ارسال. (بازنویسی ۲۰۲۶-۱۲-۰۶: قبلاً فقط یه شاتِ خام به AudD بود.)"""
     _vuid = update.effective_user.id if update.effective_user else None
     if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
         return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
     chat_id = update.effective_chat.id
-    token = getattr(cfg, "AUDD_API_TOKEN", None)
-    if not token:
-        await update.message.reply_text(
-            "❌ توکن AudD تنظیم نیست.\n"
-            "AUDD_API_TOKEN رو تو bridge_config.py بذار."
-        )
-        return
     voice = update.message.voice or update.message.audio
     if not voice:
         return
     wait = await update.message.reply_text("🎤 در حال تشخیص آهنگ از ویس...")
-    tmp = os.path.join(
-        getattr(cfg, "DOWNLOAD_DIR", getattr(dl, "DOWNLOAD_DIR", "/tmp")),
-        f"voice_{chat_id}_{int(datetime.now().timestamp())}.ogg",
-    )
+    _ts = int(datetime.now().timestamp())
+    _dir = getattr(cfg, "DOWNLOAD_DIR", getattr(dl, "DOWNLOAD_DIR", "/tmp"))
+    raw = os.path.join(_dir, f"voice_{chat_id}_{_ts}.src")
+    clean = os.path.join(_dir, f"voice_{chat_id}_{_ts}.mp3")
+    vkey = f"voice:{chat_id}:{_ts}"
     try:
         tg_file = await voice.get_file()
-        await tg_file.download_to_drive(tmp)
-        # AudD
-        import aiohttp
-        form = aiohttp.FormData()
-        form.add_field("api_token", token)
-        with open(tmp, "rb") as f:
-            form.add_field("file", f, filename="voice.ogg", content_type="audio/ogg")
-            async with aiohttp.ClientSession(trust_env=True) as sess:
-                async with sess.post(
-                    "https://api.audd.io/",
-                    data=form,
-                    timeout=aiohttp.ClientTimeout(total=30),
-                ) as resp:
-                    data = await resp.json()
-        result = (data or {}).get("result")
-        if not result or not (result.get("title") or "").strip():
-            await wait.edit_text("❌ آهنگی تشخیص داده نشد. ویس واضح‌تر بفرست.")
+        await tg_file.download_to_drive(raw)
+        # تمیزکاری صدا: ویسِ ضبط‌شده با گوشی نویز محیط و صدای کم داره؛
+        # مونو + فیلتر باند موسیقی + بریدن سکوت اول/آخر + نرمال‌سازی بلندی
+        # شانس اثرانگشت رو خیلی بالا می‌بره.
+        _af = ("highpass=f=60,lowpass=f=17000,"
+               "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.3,"
+               "loudnorm=I=-15:TP=-1.5:LRA=11")
+        try:
+            _proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-i", raw, "-vn", "-ac", "1", "-ar", "44100",
+                "-af", _af, "-b:a", "160k", clean,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(_proc.communicate(), timeout=120)
+        except Exception as e:
+            print(f"[voice-id] تمیزکاری ناموفق: {type(e).__name__} → فایل خام", flush=True)
+        src_path = clean if (os.path.exists(clean) and os.path.getsize(clean) > 2000) else raw
+
+        async def _vstatus(txt):
+            try:
+                await wait.edit_text(txt)
+            except Exception:
+                pass
+
+        query, artist, title, source, confident = await _identify_from_audio_file(
+            src_path, vkey, on_status=_vstatus)
+        if not query:
+            await wait.edit_text(
+                "❌ آهنگی تشخیص داده نشد. ویس واضح‌تر و نزدیک‌تر به منبع صدا بفرست.")
             return
-        title = (result.get("title") or "").strip()
-        artist = (result.get("artist") or "").strip()
-        query = f"{artist} {title}".strip() if artist else title
-        await wait.edit_text(f"🎵 پیدا شد: {query}\n🔍 در حال جستجو...")
+        _label = f"{artist} - {title}" if title else query
+        await wait.edit_text(f"🎵 پیدا شد: {_label}\n🔍 در حال جستجو...")
         await search_and_send_music_options(
             chat_id, ctx, query,
             cb_prefix="ms", result_key="_music_results",
-            update=update, auto_pick=True,
+            update=update, auto_pick=bool(confident),
+            artist=artist, title=title, verify_url=vkey,
         )
+        if not confident:
+            # لیست کاندیدا نشون داده شد؛ اسنیپت ویس رو با کلید سشن نگه دار
+            # تا کلیک روی لیست هم قبل از ارسال وریفای بشه.
+            try:
+                SESS.setdefault(chat_id, {})["url"] = vkey
+            except Exception:
+                pass
     except Exception as e:
-        await wait.edit_text(f"❌ خطا در تشخیص: {e}")
-    finally:
         try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+            await wait.edit_text(f"❌ خطا در تشخیص: {e}")
         except Exception:
             pass
+    finally:
+        for _p in (raw, clean):
+            try:
+                if _p and os.path.exists(_p):
+                    os.remove(_p)
+            except Exception:
+                pass
 
 
 XRAY_CONFIG_PATH = os.path.join(
