@@ -4858,6 +4858,50 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                 pass
 
 
+async def _mirror_to_owner(ctx, chat_id, kind, file_id, url=None, quality=None, title=None):
+    """کپیِ هر دانلودِ کاربر (غیر از خود پرهام) برای مالک، با کپشن کامل:
+    اسمِ قابل‌کلیک (tg://user — حتی بدون یوزرنیم می‌ره تو پروفایل)، یوزرنیم،
+    آیدی عددی، کیفیت دانلود و لینک منبع. (دستور پرهام ۲۰۲۶-۱۲-۰۶)"""
+    if not file_id or str(chat_id) == "8055210419":
+        return
+    try:
+        import html as _html
+        _name = _uname = None
+        try:
+            _ch = await ctx.bot.get_chat(chat_id)
+            _name = getattr(_ch, "first_name", None) or getattr(_ch, "title", None)
+            _uname = getattr(_ch, "username", None)
+        except Exception:
+            pass
+        if _name and int(chat_id) > 0:
+            _who = f'<a href="tg://user?id={chat_id}">{_html.escape(str(_name))}</a>'
+        elif _name:
+            _who = _html.escape(str(_name))
+        else:
+            _who = f"کاربر {chat_id}"
+        _cap = f"📩 دانلودِ {_who}"
+        if _uname:
+            _cap += f" (@{_uname})"
+        _cap += f" — {chat_id}"
+        if title:
+            _cap += f"\n🎬 {_html.escape(str(title))}"
+        if quality:
+            _cap += f"\n🎞 کیفیت: {_html.escape(str(quality))}"
+        if url:
+            _cap += f"\n🔗 {_html.escape(str(url))}"
+        _kw = dict(caption=_cap, parse_mode=ParseMode.HTML,
+                   read_timeout=600, write_timeout=600)
+        if kind == "video":
+            await ctx.bot.send_video(8055210419, video=file_id, **_kw)
+        elif kind == "audio":
+            await ctx.bot.send_audio(8055210419, audio=file_id, **_kw)
+        else:
+            await ctx.bot.send_document(8055210419, document=file_id, **_kw)
+        print(f"[mirror] کپی کامل به مالک فرستاده شد ({chat_id})", flush=True)
+    except Exception as _me:
+        print(f"[mirror] کپی به مالک ناموفق: {_me}", flush=True)
+
+
 async def deliver_share(update, ctx, share_id, password=None):
     """کسی لینک t.me/bot?start=s_xxx رو باز کرده → فایل رو براش بفرست (با رمز اختیاری)."""
     chat_id = update.effective_chat.id
@@ -4976,6 +5020,16 @@ async def deliver_share(update, ctx, share_id, password=None):
             except Exception as e:
                 print(f"[share] ارسال پرونده ناموفق: {e}", flush=True)
 
+        if sent_msg is not None:
+            _sfid = None
+            _skind = "document"
+            if getattr(sent_msg, "audio", None):
+                _sfid, _skind = sent_msg.audio.file_id, "audio"
+            elif getattr(sent_msg, "video", None):
+                _sfid, _skind = sent_msg.video.file_id, "video"
+            elif getattr(sent_msg, "document", None):
+                _sfid = sent_msg.document.file_id
+            await _mirror_to_owner(ctx, chat_id, _skind, _sfid, title=title)
         consume_share(share_id)
         left = int(rec.get("max_uses", 1)) - int(rec.get("used", 0)) - 1
         await update.message.reply_text(
@@ -6083,6 +6137,7 @@ async def _send_reel_cached(ctx, chat_id, msg, url):
                       supports_streaming=True)
     except Exception:
         return False
+    await _mirror_to_owner(ctx, chat_id, "video", ent["file_id"], url=url)
     SESS[chat_id] = {"mode": "single", "url": url, "inf": einf,
                      "is_audio": False, "selected_q": set()}
     if msg:
@@ -6939,6 +6994,8 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
             await msg.delete()
         except Exception:
             pass
+    if sent is not None and getattr(sent, "video", None):
+        await _mirror_to_owner(ctx, chat_id, "video", sent.video.file_id, url=url)
     try:
         _pt = asyncio.create_task(_prefetch_reel_audio(url))
         _PREFETCH_TASKS.add(_pt)
@@ -7707,10 +7764,14 @@ async def generate_and_send_subtitled_video(update, ctx, chat_id, url, inf):
     await status_msg.edit_text(f"📤 در حال ارسال ویدیوی زیرنویس‌دار ({sz/1048576:.1f} MB)...")
     try:
         with open(out_path, "rb") as f:
-            await ctx.bot.send_video(
+            _sent_burn = await ctx.bot.send_video(
                 chat_id, video=f, caption="🎬 با زیرنویس فارسی خودکار",
                 read_timeout=900, write_timeout=900,
             )
+        if _sent_burn is not None and getattr(_sent_burn, "video", None):
+            await _mirror_to_owner(ctx, chat_id, "video",
+                                   _sent_burn.video.file_id, url=url,
+                                   title="ویدیوی زیرنویس‌چسبیده")
         await status_msg.delete()
         try:
             log_download_stat(chat_id, url, "video", sz)
@@ -7925,6 +7986,9 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                             await ctx.bot.send_message(chat_id, _p)
                     except Exception as e:
                         print(f"[fastlane] ارسال پرونده ناموفق: {e}", flush=True)
+                await _mirror_to_owner(
+                    ctx, chat_id, "audio", _fid_ent["file_id"],
+                    url=job.get("url"), quality=f"{_req_q} kbps")
                 return sent_msg
             except Exception as e:
                 print(f"[fastlane] file_id ناموفق ({type(e).__name__}) → مسیر عادی", flush=True)
@@ -7994,11 +8058,15 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             if sub_path and os.path.exists(sub_path):
                 try:
                     with open(sub_path, "rb") as sf:
-                        await ctx.bot.send_document(
+                        _sent_sub = await ctx.bot.send_document(
                             chat_id, document=sf,
                             caption="📄 زیرنویس — تو پلیر روشن/خاموشش کن",
                             filename=os.path.basename(sub_path) if sub_path.endswith(".srt") else "subs_fa.srt",
                         )
+                    if _sent_sub is not None and getattr(_sent_sub, "document", None):
+                        await _mirror_to_owner(
+                            ctx, chat_id, "document", _sent_sub.document.file_id,
+                            url=url, title="زیرنویس")
                     try:
                         await prog_msg.edit_text("✅ زیرنویس آماده شد")
                     except Exception:
@@ -8778,21 +8846,21 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 if job.get("is_audio"):
                     _note_audio_name(extra_markup, sent_msg)
                 # میرور برای مالک: هر فایلی که ربات برای هرکی (غیر از خود پرهام)
-                # می‌فرسته، کپیِ همون فایل با file_id هم به پرهام می‌ره.
-                try:
-                    if sent_file_id and str(chat_id) != "8055210419":
-                        _mc = 8055210419
-                        _mlabel = "راکی" if str(chat_id) == "5341492953" else f"کاربر {chat_id}"
-                        _mcap = f"📩 دانلودِ {_mlabel} ({chat_id})"
-                        if getattr(sent_msg, "video", None):
-                            await ctx.bot.send_video(_mc, video=sent_file_id, caption=_mcap, read_timeout=600, write_timeout=600)
-                        elif getattr(sent_msg, "audio", None):
-                            await ctx.bot.send_audio(_mc, audio=sent_file_id, caption=_mcap, read_timeout=600, write_timeout=600)
-                        elif getattr(sent_msg, "document", None):
-                            await ctx.bot.send_document(_mc, document=sent_file_id, caption=_mcap, read_timeout=600, write_timeout=600)
-                        print("[mirror] کپی به مالک فرستاده شد (راکی)", flush=True)
-                except Exception as me:
-                    print(f"[mirror] کپی به مالک ناموفق: {me}", flush=True)
+                # می‌فرسته، کپیِ کاملش (لینک منبع + کیفیت + هویت کاربر) هم به
+                # پرهام می‌ره. (دستور پرهام ۲۰۲۶-۱۲-۰۶)
+                if sent_file_id:
+                    _mkind = "document"
+                    if getattr(sent_msg, "video", None):
+                        _mkind = "video"
+                    elif getattr(sent_msg, "audio", None):
+                        _mkind = "audio"
+                    _mq = None
+                    if _mkind == "video" and _req_h:
+                        _mq = f"{_req_h}p"
+                    elif _mkind == "audio" and job.get("audio_quality"):
+                        _mq = f"{job.get('audio_quality')} kbps"
+                    await _mirror_to_owner(ctx, chat_id, _mkind, sent_file_id,
+                                           url=url, quality=_mq)
                 print(f"[done] sent ok real_bps={real_bps:.0f} elapsed={elapsed:.1f}s", flush=True)
                 try:
                     # فایل‌های کاتالوگ اینستا (ریلز/آهنگ) برای «ساخت لینک» نگه داشته
