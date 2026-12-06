@@ -7928,6 +7928,37 @@ _FULLAUDIO_LOOP_HINTS = (
     "loop", "1 hour", "10 hours", "1hour", "10hour", "hour loop",
     "لوپ", "تکرار", "1 ساعت", "۱۰ ساعت",
 )
+# تیترهایی که یعنی «ویدیوی تصویری» (میم/فان/ری‌اکشن) نه خودِ صدا —
+# پرهام صریح گفت دکمه‌ی نسخه‌ی کامل باید فقط دنبال صدا بگرده.
+_FULLAUDIO_VIDEO_HINTS = (
+    "میم", "meme", "فان", "خنده", "funny", "reaction", "ری‌اکشن",
+    "واکنش", "چالش", "challenge", "tiktok", "تیک تاک", "تیک‌تاک",
+)
+_FULLAUDIO_MUSIC_HINTS = (
+    "official audio", "audio", "music", "موزیک", "آهنگ", "ترانه",
+    "اهنگ", "♪", "lyric",
+)
+
+
+def _fullaudio_rank(n):
+    """رتبه‌ی «صوتی بودن» کاندیدا: ساندکلاد و فایل صوتی مستقیم و
+    کانال‌های موزیک یوتیوب بالا، ویدیوهای میم/فان پایین."""
+    if not n:
+        return 0
+    title = (n.get("title") or "").lower()
+    chan = (n.get("channel") or n.get("uploader") or "")
+    url = (n.get("url") or "").lower()
+    rank = 1
+    if n.get("source") == "soundcloud" or url.split("?")[0].endswith(
+            (".mp3", ".m4a", ".ogg", ".wav", ".flac")):
+        rank = 3
+    elif chan.endswith("- Topic") or "vevo" in chan.lower():
+        rank = 3
+    elif any(h in title for h in _FULLAUDIO_MUSIC_HINTS):
+        rank = 2
+    if any(h in title for h in _FULLAUDIO_VIDEO_HINTS):
+        rank -= 2
+    return rank
 
 
 def _fullaudio_norm(e, source):
@@ -7950,7 +7981,7 @@ def _fullaudio_norm(e, source):
         dur = int(e.get("duration")) if e.get("duration") is not None else None
     except Exception:
         dur = None
-    return {
+    n = {
         "url": url,
         "title": (e.get("title") or "").strip(),
         "duration": dur,
@@ -7961,6 +7992,8 @@ def _fullaudio_norm(e, source):
         "id": eid,
         "source": source,
     }
+    n["audio_rank"] = _fullaudio_rank(n)
+    return n
 
 
 async def _fullaudio_ytsearch(q, count=10, use_cookies=False):
@@ -8023,7 +8056,20 @@ def _fullaudio_web_harvest_sync(q):
             if u not in seen:
                 seen.add(u)
                 urls.append(u)
-        out = []
+        # لینک مستقیم فایل صوتی (mp3 و رفقاش) — خودِ صدا، بدون تصویر
+        direct_audio = []
+        for m in re.finditer(r"uddg=([^&\"']+)", html):
+            try:
+                du = _up.unquote(m.group(1))
+            except Exception:
+                continue
+            if du.split("?")[0].lower().endswith(
+                    (".mp3", ".m4a", ".ogg", ".wav", ".flac")) and du not in seen:
+                seen.add(du)
+                direct_audio.append(du)
+        out = [{"url": du,
+                "title": du.rsplit("/", 1)[-1].split("?")[0],
+                "webpage_url": du} for du in direct_audio[:3]]
         for u in urls[:5]:
             try:
                 opts = dl.ydl_base(use_cookies=False)
@@ -8057,24 +8103,30 @@ async def _fullaudio_search_all(queries):
         entries.append(n)
 
     for q in (queries or [])[:3]:
-        # یوتیوب: اول innertube (سریع)، اگه خالی بود yt-dlp
-        try:
-            fast = await asyncio.to_thread(_yt_innertube_search, q, 20)
-        except Exception:
-            fast = []
-        if fast:
-            for e in fast:
-                _add(e, "youtube")
-        else:
-            for e in await _fullaudio_ytsearch(q, 10):
-                _add(e, "youtube")
-        # ساندکلاد
+        # یوتیوب: اول innertube (سریع)، اگه خالی بود yt-dlp.
+        # فقط نسخه‌ی صوتی مد نظره (دستور پرهام): یه دور هم با پسوند
+        # audio می‌گردیم تا ترکِ صوتی بالاتر از ویدیوهای تصویری بیاد.
+        for qq in (q, f"{q} audio"):
+            try:
+                fast = await asyncio.to_thread(_yt_innertube_search, qq, 20)
+            except Exception:
+                fast = []
+            if fast:
+                for e in fast:
+                    _add(e, "youtube")
+            else:
+                for e in await _fullaudio_ytsearch(qq, 10):
+                    _add(e, "youtube")
+        # ساندکلاد (کاملاً صوتی)
         for e in await _fullaudio_scsearch(q, 10):
             _add(e, "soundcloud")
     # وب — فقط دو عبارت اول، برای اینکه بی‌نهایت طول نکشه
     for q in (queries or [])[:2]:
         for e in await asyncio.to_thread(_fullaudio_web_harvest_sync, q):
             _add(e, "web")
+    # صوتی‌ها اول: ساندکلاد/فایل صوتی/کانال موزیک، بعد بقیه؛
+    # ویدیوهای میم و فان می‌رن ته لیست (هم وریفای، هم لیست انتخاب).
+    entries.sort(key=lambda n: n.get("audio_rank", 1), reverse=True)
     print(f"[fullaudio] کاندیدا: {len(entries)} تا", flush=True)
     return entries
 
@@ -8095,7 +8147,7 @@ async def _fullaudio_pick_best(entries, vref):
             continue
         cands.append(e)
     scored = []
-    for e in cands[:6]:
+    for e in cands[:8]:
         url = e.get("url")
         if not url:
             continue
@@ -8180,7 +8232,7 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         wait_msg = await ctx.bot.send_message(
             chat_id,
             "🔍 دارم کامل‌ترین نسخه‌ی این صدارو می‌گردم...\n"
-            "یوتیوب، ساندکلاد و وب — هر چی پیدا شد با خود صدای ریلز مقایسه می‌شه.")
+            "فقط دنبال خودِ صدا می‌گردم (ساندکلاد، ترک‌های صوتی یوتیوب و فایل‌های صوتی وب) — هر چی پیدا شد با خود صدای ریلز مقایسه می‌شه.")
         async def _status(text):
             try:
                 await wait_msg.edit_text(text)
