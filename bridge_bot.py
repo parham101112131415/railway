@@ -8191,23 +8191,6 @@ async def _fullaudio_pick_best(entries, vref):
     return scored[0]
 
 
-def _fullaudio_caption_query(inf):
-    """اولین خطِ معنادار کپشن ریلز رو به عبارت جستجو تبدیل می‌کنه —
-    هشتگ و ایموجی رو می‌ندازه، تا ۸۰ کاراکتر. برای صداهای میم که
-    موتورها نمی‌شناسنشون، این تنها سرنخِ قابل‌جستجوست."""
-    try:
-        text = (inf or {}).get("description") or (inf or {}).get("title") or ""
-        for line in str(text).splitlines():
-            line = re.sub(r"#\S+", " ", line)
-            line = re.sub(r"[^\w\s\u0600-\u06FF]", " ", line)
-            line = re.sub(r"\s+", " ", line).strip()
-            if len(line) >= 4:
-                return line[:80].strip()
-    except Exception:
-        pass
-    return None
-
-
 async def execute_ig_full_audio(update, ctx, url, inf):
     """دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» — صدای ریلز رو می‌گیره، اسم
     آهنگ رو با موتورهای تشخیص پیدا می‌کنه، یوتیوب + ساندکلاد + وب رو
@@ -8278,10 +8261,10 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         if _emb:
             _addq(_emb[0])
         _addq(extract_song_query(inf or {}))
-        # کپشن ریلز هم عبارت جستجوست — برای صداهای میم/وایرال که هیچ
-        # موتوری نمی‌شناسدشون، اسمِ صدا معمولاً توی خود کپشنه
-        # (مثل «حیدر بابا استاپ یالان استاپ»).
-        _addq(_fullaudio_caption_query(inf or {}))
+        # کپشن ریلز هیچ‌وقت عبارت جستجو نیست — کپشن معمولاً ربطی به
+        # اسم صدا نداره (درس ۲۰۲۶-۱۲-۰۶: کپشن «حیدر بابا استاپ» برای
+        # یه دوبله‌ی کمدی آذری بود که کلمه‌ی حیدر بابا اصلاً توی صداش
+        # نیست؛ کوئریِ کپشنی فقط آشغال جمع می‌کرد).
         if not queries:
             try:
                 await wait_msg.delete()
