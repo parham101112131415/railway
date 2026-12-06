@@ -8087,9 +8087,78 @@ def _fullaudio_web_harvest_sync(q):
         return []
 
 
+def _fullaudio_transcript_queries(text):
+    """از متنِ پیاده‌سازی‌شده‌ی خودِ صدا عبارت‌های جستجو می‌سازه:
+    تکه‌های متمایزِ ۴ و ۶ کلمه‌ای از اول/وسط/آخر حرف‌ها + متن کامل
+    اگه کوتاه باشه. وقتی موتورهای تشخیص اسم آهنگ رو نمی‌دونن، این
+    تنها راهه — با خودِ حرف‌هایی که توی صدا زده می‌شه می‌گردیم."""
+    t = re.sub(r"[^\w\s\u0600-\u06FF]", " ", text or "", flags=re.UNICODE)
+    words = [w for w in t.split() if len(w) > 1]
+    if len(words) < 3:
+        return []
+    out = []
+
+    def _add(ws):
+        s = " ".join(ws).strip()
+        if s and s not in out:
+            out.append(s)
+
+    if len(words) <= 9:
+        _add(words)
+    n = len(words)
+    for start in (0, max(0, n // 2 - 2), max(0, n - 4)):
+        _add(words[start:start + 4])
+    if n >= 6:
+        _add(words[:6])
+    return out[:4]
+
+
+def _fullaudio_tiktok_search_sync(q, count=10):
+    """جستجوی تیک‌تاک (tikwm): برای هر ویدیو هم صدای خودِ اون پست
+    (music play — یعنی کامل‌ترین نسخه‌ی صدا همون‌جا) و هم لینک پخش
+    ویدیو کاندیدا می‌شه. میم‌ها اول توی تیک‌تاک پخش می‌شن؛ این لِین
+    برای صداهاییه که هیچ دیتابیسی نمی‌شناستشون."""
+    try:
+        import requests as _rq
+        r = _rq.get(
+            "https://tikwm.com/api/feed/search",
+            params={"keywords": q, "count": count, "cursor": 0},
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            timeout=15)
+        j = r.json()
+        vids = ((j.get("data") or {}).get("videos")) or []
+        out, seen_m = [], set()
+        for v in vids:
+            mi = v.get("music_info") or {}
+            murl = mi.get("play")
+            if murl and murl not in seen_m:
+                seen_m.add(murl)
+                out.append({
+                    "url": murl,
+                    "title": (mi.get("title") or v.get("title")
+                              or "tiktok sound"),
+                    "duration": mi.get("duration"),
+                    "webpage_url": murl,
+                })
+            vurl = v.get("play")
+            if vurl:
+                out.append({
+                    "url": vurl,
+                    "title": v.get("title") or "tiktok",
+                    "duration": v.get("duration"),
+                    "webpage_url": vurl,
+                })
+        return out
+    except Exception as e:
+        print(f"[fullaudio] tiktok search ناموفق (q={q!r}): "
+              f"{type(e).__name__}", flush=True)
+        return []
+
+
 async def _fullaudio_search_all(queries):
     """همه‌ی منابع رو با همه‌ی عبارت‌ها می‌گرده: یوتیوب (innertube +
-    yt-dlp)، ساندکلاد، و وب. خروجی: لیست کاندیدای نرمال‌شده، بدون تکراری."""
+    yt-dlp)، ساندکلاد، تیک‌تاک و وب. خروجی: لیست کاندیدای نرمال‌شده،
+    بدون تکراری."""
     entries, seen = [], set()
 
     def _add(raw, source):
@@ -8102,7 +8171,7 @@ async def _fullaudio_search_all(queries):
         seen.add(k)
         entries.append(n)
 
-    for q in (queries or [])[:3]:
+    for q in (queries or [])[:4]:
         # یوتیوب: اول innertube (سریع)، اگه خالی بود yt-dlp.
         # فقط نسخه‌ی صوتی مد نظره (دستور پرهام): یه دور هم با پسوند
         # audio می‌گردیم تا ترکِ صوتی بالاتر از ویدیوهای تصویری بیاد.
@@ -8120,6 +8189,9 @@ async def _fullaudio_search_all(queries):
         # ساندکلاد (کاملاً صوتی)
         for e in await _fullaudio_scsearch(q, 10):
             _add(e, "soundcloud")
+        # تیک‌تاک — صدای خودِ پست‌ها (میم‌ها اونجا کامل‌ترن)
+        for e in await asyncio.to_thread(_fullaudio_tiktok_search_sync, q):
+            _add(e, "tiktok")
     # وب — فقط دو عبارت اول، برای اینکه بی‌نهایت طول نکشه
     for q in (queries or [])[:2]:
         for e in await asyncio.to_thread(_fullaudio_web_harvest_sync, q):
@@ -8147,7 +8219,7 @@ async def _fullaudio_pick_best(entries, vref):
             continue
         cands.append(e)
     scored = []
-    for e in cands[:8]:
+    for e in cands[:10]:
         url = e.get("url")
         if not url:
             continue
@@ -8215,7 +8287,7 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         wait_msg = await ctx.bot.send_message(
             chat_id,
             "🔍 دارم کامل‌ترین نسخه‌ی این صدارو می‌گردم...\n"
-            "فقط دنبال خودِ صدا می‌گردم (ساندکلاد، ترک‌های صوتی یوتیوب و فایل‌های صوتی وب) — هر چی پیدا شد با خود صدای ریلز مقایسه می‌شه.")
+            "فقط دنبال خودِ صدا می‌گردم (ساندکلاد، ترک‌های صوتی یوتیوب، تیک‌تاک و فایل‌های صوتی وب) — هر چی پیدا شد با خود صدای ریلز مقایسه می‌شه.")
         async def _status(text):
             try:
                 await wait_msg.edit_text(text)
@@ -8265,6 +8337,26 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         # اسم صدا نداره (درس ۲۰۲۶-۱۲-۰۶: کپشن «حیدر بابا استاپ» برای
         # یه دوبله‌ی کمدی آذری بود که کلمه‌ی حیدر بابا اصلاً توی صداش
         # نیست؛ کوئریِ کپشنی فقط آشغال جمع می‌کرد).
+        # ۲.۵) وقتی موتورهای تشخیص اسم نمی‌دن، «نتونست» نداریم
+        # (دستور پرهام ۲۰۲۶-۱۲-۰۷: باید پیداش کنه، راه دیگه‌ای نداره):
+        # خودِ حرف‌های صدا رو با Whisper پیاده می‌کنیم — یه بار با
+        # زبانِ خودکار (خط لاتین) و یه بار فارسی (خط فارسی) — و با
+        # تکه‌های متمایزِ همون حرف‌ها توی یوتیوب/ساندکلاد/تیک‌تاک/وب
+        # می‌گردیم. صداهای میم و دوبله‌های کمدی اسم ندارن ولی حرف دارن.
+        if not search_query:
+            await _status(
+                "🎧 اسم این صدا توی هیچ دیتابیسی نیست — دارم حرف‌های "
+                "خودِ صدا رو پیاده می‌کنم تا از روی خودِ حرفاش پیداش کنم...")
+            for _lang in (None, "fa"):
+                try:
+                    _segs = await _groq_transcribe(audio_path, language=_lang)
+                except Exception:
+                    _segs = None
+                if _segs:
+                    _txt = " ".join(
+                        (s.get("text") or "") for s in _segs).strip()
+                    for _q in _fullaudio_transcript_queries(_txt):
+                        _addq(_q)
         if not queries:
             try:
                 await wait_msg.delete()
