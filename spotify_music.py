@@ -24,7 +24,8 @@ except Exception:
     import shutil as _shutil
     _FF = _shutil.which("ffmpeg") or "ffmpeg"
 from telegram import (Update, InlineKeyboardButton, InlineKeyboardMarkup,
-                      InlineQueryResultArticle, InputTextMessageContent)
+                      InlineQueryResultArticle, InputTextMessageContent,
+                      InputFile)
 from telegram.ext import (ApplicationBuilder, CommandHandler, MessageHandler,
                           CallbackQueryHandler, InlineQueryHandler,
                           ContextTypes, filters)
@@ -1375,6 +1376,23 @@ def note_audio_name(sid, file_name):
         _pending_save()
 
 
+def safe_file_name(name):
+    """اسمی که تلگرام عیناً ذخیره می‌کنه: نویسه‌های تمام‌عرض (مثل ｜) به
+    معادل اسکی برمی‌گردن و نویسه‌های مشکل‌ساز فاصله می‌شن. تلگرام تو اسم
+    فایلِ داکیومنت ｜ رو به فاصله تبدیل می‌کنه ولی تو اسم آدیو نه — برای
+    همین اسم آهنگ و LRC هر دو باید از اول با همین فرم پاکیزه ساخته بشن
+    تا روی گوشی کاربر دقیقاً یکی باشن (دستور پرهام ۲۰۲۶-۱۲-۰۶)."""
+    out = []
+    for ch in name or "":
+        o = ord(ch)
+        if 0xFF01 <= o <= 0xFF5E:
+            ch = chr(o - 0xFEE0)
+        if ch in '\\/:*?"<>|':
+            ch = " "
+        out.append(ch)
+    return "".join(out).strip() or "file"
+
+
 def song_action_buttons(sid, quality):
     """دکمه‌های زیر آهنگ — یه منبع واحد برای همه‌ی مسیرهای ارسال آهنگ."""
     return InlineKeyboardMarkup([
@@ -1456,7 +1474,9 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
             buttons.extend(extra_buttons)
         caption = build_caption(info, quality)
         with open(out, "rb") as f:
-            kwargs = dict(audio=f, performer=info["artist"], title=info["title"],
+            kwargs = dict(audio=InputFile(f, filename=safe_file_name(
+                              f"{info['artist']} - {info['title']}.mp3")),
+                          performer=info["artist"], title=info["title"],
                           caption=caption, reply_markup=InlineKeyboardMarkup(buttons))
             if thumb_path:
                 with open(thumb_path, "rb") as tf:
@@ -1912,6 +1932,7 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             _fname = os.path.splitext(os.path.basename(_an))[0] + ".lrc"
         else:
             _fname = f"{artist} - {title}.lrc"
+        _fname = safe_file_name(_fname)
         tmpd = tempfile.mkdtemp(prefix="lrc_", dir="/tmp")
         path = os.path.join(tmpd, _fname.replace("/", "_")[:120])
         try:
