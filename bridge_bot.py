@@ -4952,6 +4952,7 @@ async def deliver_share(update, ctx, share_id, password=None):
                     save_shares(shares)
 
         if sent_msg is not None and is_audio_file:
+            _note_audio_name(song_markup, sent_msg)
             try:
                 _full = await _fetch_full_info_retry(_t, _a, None)
                 if _full:
@@ -6643,6 +6644,30 @@ def _song_full_markup(job, existing=None):
         return existing
 
 
+def _note_audio_name(markup, sent_msg):
+    """اسم واقعی فایل آهنگِ ارسال‌شده (همونی که تلگرام ذخیره کرده) رو از روی
+    دکمه‌ی LRC پیدا و ثبت می‌کنیم تا فایل LRC دقیقاً هم‌نام فایل آهنگ ساخته
+    بشه — پلیر فقط LRC هم‌نام رو می‌خونه (دستور پرهام ۲۰۲۶-۱۲-۰۶)."""
+    try:
+        if not markup or not sent_msg:
+            return
+        _fn = None
+        if getattr(sent_msg, "audio", None):
+            _fn = sent_msg.audio.file_name
+        elif getattr(sent_msg, "document", None):
+            _fn = sent_msg.document.file_name
+        if not _fn:
+            return
+        for _r in markup.inline_keyboard:
+            for _b in _r:
+                _cb = getattr(_b, "callback_data", None) or ""
+                if _cb.startswith("lrc:"):
+                    _music.note_audio_name(_cb[4:], _fn)
+                    return
+    except Exception:
+        pass
+
+
 # رجیستری دکمه‌ی «این نیست؟ از جنسیس بیار»: {shortcode: reel_url}
 _GENESIS_RETRY_URLS = {}
 
@@ -7877,6 +7902,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                     reply_markup=job.get("extra_markup"),
                     read_timeout=600, write_timeout=600)
                 job["file_id"] = _fid_ent["file_id"]
+                _note_audio_name(job.get("extra_markup"), sent_msg)
                 print(f"[fastlane] ارسال با file_id کش: {job.get('tag_title')!r}", flush=True)
                 try:
                     _full = await job["_fullinfo_fut"]
@@ -8717,6 +8743,9 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         print(f"[telegram-cache] file_id ذخیره شد برای {os.path.basename(path)}", flush=True)
                 except Exception as e:
                     print(f"[telegram-cache] ذخیره file_id ناموفق: {e}", flush=True)
+                # اسم واقعی فایل آهنگ رو هم ثبت می‌کنیم تا LRC هم‌نام بیاد.
+                if job.get("is_audio"):
+                    _note_audio_name(extra_markup, sent_msg)
                 # میرور برای مالک: هر فایلی که ربات برای هرکی (غیر از خود پرهام)
                 # می‌فرسته، کپیِ همون فایل با file_id هم به پرهام می‌ره.
                 try:
