@@ -8656,8 +8656,22 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 # حالت سرور محلی: فایل رو با مسیر می‌فرستیم تا خود Bot API از دیسک بخونه —
                 # رد کردن کل فایل از توی پایتون کانتینر رو وسط ارسال می‌کشت (ری‌استارت بی‌ارور).
                 _LOCAL_PATH_SEND = bool(getattr(cfg, "TELEGRAM_LOCAL_API", False))
+                # برای آهنگ: فایل رو با اسم پاکیزه می‌فرستیم تا تلگرام عیناً
+                # همونو ذخیره کنه و فایل LRC بتونه دقیقاً هم‌نامش ساخته بشه
+                # (تلگرام نویسه‌ی تمام‌عرض ｜ رو تو اسم داکیومنت به فاصله
+                # تبدیل می‌کنه ولی تو اسم آدیو نه — دستور پرهام ۲۰۲۶-۱۲-۰۶).
+                _up_name = _music.safe_file_name(os.path.basename(path)) if job.get("is_audio") else None
+
+                def _mk_pf():
+                    _p = _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                    if _LOCAL_PATH_SEND:
+                        return path
+                    if _up_name:
+                        return InputFile(_p, filename=_up_name)
+                    return _p
+
                 with open(path, "rb") as f:
-                    pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                    pf = _mk_pf()
                     if job.get("is_audio"):
                         try:
                             sent_msg = await ctx.bot.send_audio(
@@ -8671,7 +8685,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                         except Exception as ea:
                             print(f"[done] send_audio failed: {ea}", flush=True)
                             f.seek(0)
-                            pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                            pf = _mk_pf()
                             sent_msg = await ctx.bot.send_document(
                                 chat_id, document=pf,
                                 caption=audio_caption,
@@ -8692,7 +8706,7 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                             except Exception as ev:
                                 print(f"[done] send_video failed, fallback to document: {ev}", flush=True)
                                 f.seek(0)
-                                pf = path if _LOCAL_PATH_SEND else _UploadProgressFile(f, sz, on_progress=lambda s: upload_state.__setitem__("sent", s))
+                                pf = _mk_pf()
                                 sent_msg = await ctx.bot.send_document(
                                     chat_id, document=pf,
                                     caption="✅ دانلود تمام شد",
