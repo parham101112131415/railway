@@ -52,6 +52,7 @@ _CB_PERM = {
     "dup": "dl_any", "cmp": "dl_any", "open": "dl_any",
     "ch": "dl_any", "show_chapters": "dl_any",
     "ig_audio": "dl_any", "ig_video_menu": "dl_any", "audio_toggle": "dl_any",
+    "ig_fullaudio": "dl_any",  # دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» زیر ریلز
     "music_search": "dl_any",
     "songstart": "dl_any",  # دکمه‌ی «⏮ از اول بگیر» — شروع واقعی تشخیص آهنگ
     "ytfind": "dl_any",  # دکمه‌ی «🎵 پیدا کردن آهنگ» توی منوی یوتیوب
