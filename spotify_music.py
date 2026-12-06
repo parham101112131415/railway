@@ -1414,6 +1414,54 @@ def quality_keyboard(prefix, sid_or_query):
     ]])
 
 
+async def _mirror_track_to_owner(ctx, chat_id, file_id, quality, info):
+    """کپیِ آهنگِ دانلودشده‌ی کاربر برای مالک با کپشن کامل: اسم قابل‌کلیک
+    (tg://user)، یوزرنیم، آیدی عددی، کیفیت و لینک منبع.
+    (دستور پرهام ۲۰۲۶-۱۲-۰۶)"""
+    if not file_id or str(chat_id) == "8055210419":
+        return
+    try:
+        import html as _html
+        from telegram.constants import ParseMode as _PM
+        _name = _uname = None
+        try:
+            _ch = await ctx.bot.get_chat(chat_id)
+            _name = getattr(_ch, "first_name", None) or getattr(_ch, "title", None)
+            _uname = getattr(_ch, "username", None)
+        except Exception:
+            pass
+        if _name and int(chat_id) > 0:
+            _who = f'<a href="tg://user?id={chat_id}">{_html.escape(str(_name))}</a>'
+        elif _name:
+            _who = _html.escape(str(_name))
+        else:
+            _who = f"کاربر {chat_id}"
+        _cap = f"📩 دانلودِ {_who}"
+        if _uname:
+            _cap += f" (@{_uname})"
+        _cap += f" — {chat_id}"
+        _ttl = " – ".join(x for x in [(info.get("artist") or "").strip(),
+                                      (info.get("title") or "").strip()] if x)
+        if _ttl:
+            _cap += f"\n🎵 {_html.escape(_ttl)}"
+        if quality:
+            _cap += f"\n🎞 کیفیت: {quality} kbps"
+        _sid = str(info.get("sid") or "")
+        _url = None
+        if _sid.startswith("yt:"):
+            _url = f"https://www.youtube.com/watch?v={_sid[3:]}"
+        elif re.fullmatch(r"[A-Za-z0-9]{22}", _sid):
+            _url = f"https://open.spotify.com/track/{_sid}"
+        if _url:
+            _cap += f"\n🔗 {_url}"
+        await ctx.bot.send_audio(8055210419, audio=file_id, caption=_cap,
+                                 parse_mode=_PM.HTML,
+                                 read_timeout=600, write_timeout=600)
+        print(f"[mirror] کپی آهنگ به مالک فرستاده شد ({chat_id})", flush=True)
+    except Exception as _me:
+        print(f"[mirror] کپی آهنگ به مالک ناموفق: {_me}", flush=True)
+
+
 async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=None):
     """Download, tag, send one track. Returns True on success."""
     loop = asyncio.get_running_loop()
@@ -1490,6 +1538,9 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
                 note_audio_name(info.get("sid", ""), sent.audio.file_name)
         except Exception:
             pass
+        if sent is not None and getattr(sent, "audio", None):
+            await _mirror_track_to_owner(ctx, chat_id, sent.audio.file_id,
+                                         quality, info)
         try:
             for _p in chunk(build_dossier(info, fmeta), 4000):
                 await ctx.bot.send_message(chat_id=chat_id, text=_p)
