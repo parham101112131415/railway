@@ -1314,8 +1314,248 @@ def _genius_lyrics(title, artist):
         return None
 
 
+_SM_IR_LYRICS_SITES = ("systemmusic.ir", "melonmusic.ir", "krakenmusic.ir", "opxmusic.ir", "imimusic.ir",
+                        "songsara.net", "musicdel.ir", "gisomusic.com", "irtext.ir", "lachini.com", "lyricstranslate.com",
+                        "tarafdari.com", "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
+                        "navahang.com", "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir",
+                        "raz-music.ir", "mifa-music.ir", "musics-fa.com", "mokhtalefmusic.com")
+_SM_IR_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/126.0.0.0 Safari/537.36")
+
+
+def _sm_ir_clean(body):
+    body = re.sub(r"(?is)<script.*?</script>", " ", body)
+    body = re.sub(r"(?is)<style.*?</style>", " ", body)
+    body = re.sub(r"(?is)<!--.*?-->", " ", body)
+    body = re.sub(r"(?is)<noscript.*?</noscript>", " ", body)
+    return body
+
+
+_SM_IR_UI = re.compile(
+    r"دانلود|دانلد|کیفیت|پخش آنلاین|پخش آهنگ|ام پی|مگابایت|128|320|تگ\b|برچسب|نظرات|دیدگاه|"
+    r"اشتراک|کپی|کلیک|بیشتر|ادامه مطلب|ورود|ثبت نام|جستجو|دسته\b|تماس|متن آهنگ|کپشن|"
+    r"دانلود آهنگ|ترانه سرا|خواننده|مدت زمان|بازدید|تیم ها|بازیکن|اخبار|درباره|ورزش|"
+    r"کد خبر|خبرنگار|انتشار|گزارش", re.I)
+
+
+def _sm_ir_looks_like_verse(line):
+    if re.search(r"[0-9\u06F0-\u06F9]", line):
+        return False
+    fa = len(re.findall(r"[\u0600-\u06FF]", line))
+    tot = len(re.sub(r"\s", "", line))
+    if tot == 0 or fa / tot < 0.55:
+        return False
+    rm = line.replace(" ", "")
+    return len(rm) <= 90
+
+
+def _sm_ir_block_from(lines, start):
+    start_norm = re.sub(r"[^\u0600-\u06FF]+", "", lines[start]) if lines else ""
+    seen_before = set(
+        re.sub(r"[^\u0600-\u06FF]+", "", ln)
+        for ln in lines[:start] if ln and re.sub(r"[^\u0600-\u06FF]+", "", ln) != start_norm
+    )
+    out, blank = [], 0
+    for ln in lines[start:]:
+        norm = re.sub(r"[^\u0600-\u06FF]+", "", ln)
+        if _SM_IR_UI.search(ln) or not norm or re.search(r"[0-9\u06F0-\u06F9]", ln):
+            blank += 1
+            if blank >= 2:
+                break
+            continue
+        blank = 0
+        if norm and norm in seen_before:
+            break
+        out.append(ln)
+        if len(out) >= 200:
+            break
+    return "\n".join(out)
+
+
+def _sm_ir_extract(body, key):
+    import html as _html
+    txt = re.sub(r"<br\s*/?>", "\n", _sm_ir_clean(body), flags=re.I)
+    txt = re.sub(r"</(p|div|h\d|li|span)>", "\n", txt, flags=re.I)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    lines = [ln.strip() for ln in _html.unescape(txt).splitlines() if ln.strip()]
+    for i, ln in enumerate(lines):
+        if key not in ln or _SM_IR_UI.search(ln):
+            continue
+        if not _sm_ir_looks_like_verse(ln):
+            continue
+        text = _sm_ir_block_from(lines, i)
+        if len(text) >= 200:
+            return text
+    return None
+
+
+def _sm_ir_extract_longest(body, must_have=()):
+    import html as _html
+    txt = re.sub(r"<br\s*/?>", "\n", _sm_ir_clean(body), flags=re.I)
+    txt = re.sub(r"</(p|div|h\d|li|span)>", "\n", txt, flags=re.I)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    lines = [ln.strip() for ln in _html.unescape(txt).splitlines() if ln.strip()]
+    joined = "\n".join(lines)
+    for mh in must_have:
+        if mh and mh not in joined:
+            return None
+    anchor = None
+    for i, ln in enumerate(lines):
+        if "متن آهنگ" in ln:
+            anchor = i
+            break
+    if anchor is None:
+        return None
+    for i in range(anchor + 1, len(lines)):
+        if "دیدگاه" in lines[i] or "نظرات" in lines[i]:
+            lines = lines[:i]
+            break
+    start = None
+    for j in range(anchor + 1, len(lines)):
+        if _sm_ir_looks_like_verse(lines[j]) and not _SM_IR_UI.search(lines[j]):
+            start = j
+            break
+    if start is None:
+        return None
+    text = _sm_ir_block_from(lines, start)
+    if text and len(text) >= 200:
+        return text
+    return None
+
+
+def _sm_ir_site_sync(queries, keys, must_have=(), use_proxy=False):
+    """متن آهنگ از سایت‌های موزیک ایرانی — نسخه‌ی هم‌زمان (sync) برای
+    get_lyrics که توی executor-thread اجرا می‌شه. اول DDG html، بعد صفحه
+    رو می‌گیره و بند متن رو جدا می‌کنه. مسیر اول همیشه مستقیمه؛ اگه چیزی
+    پیدا نشد و DL_PROXY ست باشه، یه دور هم از تونل امتحان می‌شه."""
+    if isinstance(queries, str):
+        queries = [queries]
+    try:
+        import curl_cffi.requests as _cr
+        _px = os.environ.get("DL_PROXY", "").strip() if use_proxy else ""
+        _proxies = {"http": _px, "https": _px} if _px else None
+        s = _cr.Session(impersonate="chrome", proxies=_proxies)
+        s.headers.update({"User-Agent": _SM_IR_UA, "Referer": "https://duckduckgo.com/",
+                          "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8"})
+        if _px:
+            print("[lyrics] ir-site via DL_PROXY", flush=True)
+    except Exception as e:
+        print(f"[lyrics] ir-site curl_cffi: {e}", flush=True)
+        return None
+    import urllib.parse as _up
+    candidates = []
+    for q in (queries or []):
+        try:
+            resp = s.get("https://html.duckduckgo.com/html/?q=" + _up.quote(q) + "&kl=ir-fa", timeout=15)
+            body = resp.text
+            for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S):
+                href = m.group(1)
+                mu = re.search(r"uddg=([^&]+)", href)
+                if mu:
+                    href = _up.unquote(mu.group(1))
+                dom = re.search(r"https?://([^/]+)", href)
+                if dom and any(sd in dom.group(1).lower() for sd in _SM_IR_LYRICS_SITES):
+                    if href not in candidates:
+                        candidates.append(href)
+        except Exception as e:
+            print(f"[lyrics] ir-site search: {e}", flush=True)
+            continue
+        if len(candidates) >= 8:
+            break
+    print(f"[lyrics] ir-site candidates: {len(candidates)}", flush=True)
+    page = None
+    if not candidates:
+        try:
+            for dom in _SM_IR_LYRICS_SITES:
+                u = f"https://{dom}/?s={_up.quote(keys[0])}"
+                r2 = s.get(u, timeout=12)
+                if r2.status_code == 200 and keys[0] in r2.text:
+                    candidates.append(u)
+                    break
+        except Exception:
+            pass
+    prefer = ("lachini.com", "systemmusic.ir", "songsara.net", "musicdel.ir", "gisomusic.com", "irtext.ir",
+              "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir", "raz-music.ir",
+              "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
+              "lyricstranslate.com", "krakenmusic.ir", "melonmusic.ir", "opxmusic.ir", "imimusic.ir",
+              "navahang.com", "mifa-music.ir", "musics-fa.com", "mokhtalefmusic.com", "tarafdari.com")
+    try:
+        candidates.sort(key=lambda u: next((i for i, d in enumerate(prefer) if d in u), 99))
+    except Exception:
+        pass
+    for url in candidates[:5]:
+        try:
+            rp = s.get(url, timeout=20)
+        except Exception as e:
+            print(f"[lyrics] ir-site {url[:70]}: {e}", flush=True)
+            continue
+        if rp.status_code != 200:
+            print(f"[lyrics] ir-site {url[:70]}: status {rp.status_code}", flush=True)
+            continue
+        if must_have:
+            try:
+                out = _sm_ir_extract_longest(rp.text, must_have)
+            except Exception as e:
+                print(f"[lyrics] ir-site longest: {e}", flush=True)
+                out = None
+            if out:
+                return out
+        for k in keys:
+            try:
+                out = _sm_ir_extract(rp.text, k)
+            except Exception as e:
+                print(f"[lyrics] ir-site extract({k}): {e}", flush=True)
+                continue
+            if out:
+                return out
+        print(f"[lyrics] ir-site {url[:70]}: no lyrics extracted", flush=True)
+    print(f"[lyrics] ir-site: no lyrics found ({len(candidates)} candidates tried)", flush=True)
+    return None
+
+
+def _sm_ir_site_lyrics(title, artist):
+    """ورودی لاین سایت‌های ایرانی برای دکمه‌ی «متن آهنگ» (get_lyrics).
+    فقط وقتی عنوان/خواننده فارسی دارن اجرا می‌شه — آهنگ لاتین رو
+    LRCLIB/ovh پوشش می‌دن و DDG بی‌فایده وقت می‌گیره."""
+    if not title:
+        return None
+    if not re.search(r"[\u0600-\u06FF]", f"{title} {artist or ''}"):
+        return None
+    words = [w for w in title.strip().split() if re.search(r"[\u0600-\u06FF]", w)]
+    if len(words) >= 3:
+        keys = [" ".join(words[:2]), " ".join(words[-2:])]
+    elif len(words) >= 2:
+        keys = [" ".join(words[:2])]
+    else:
+        keys = [title.strip()]
+    q = f"{title.strip()} {artist or ''} متن آهنگ".strip()
+    fa_words = [w for w in title.strip().split() if re.search(r"؀-ۿ", w)]
+    must_have = []
+    if len(fa_words) >= 2:
+        must_have.append(" ".join(fa_words[-2:]))
+    elif fa_words:
+        must_have.append(fa_words[0])
+    fa_artist = " ".join(w for w in (artist or "").split() if re.search(r"؀-ۿ", w)).strip()
+    if fa_artist:
+        must_have.append(fa_artist)
+    _t_noz = (title or "").replace("‌", "").strip()
+    queries = [q]
+    for _v in (f"{_t_noz} {artist or ''} متن آهنگ".strip(),
+               f"{_t_noz} {artist or ''}".strip(),
+               f"{artist or ''} {_t_noz}".strip()):
+        if _v and _v not in queries:
+            queries.append(_v)
+    out = _sm_ir_site_sync(queries, keys, must_have, False)
+    if out:
+        return out
+    if os.environ.get("DL_PROXY", "").strip():
+        print("[lyrics] ir-site direct failed → retry via DL_PROXY", flush=True)
+        out = _sm_ir_site_sync(queries, keys, must_have, True)
+    return out
+
+
 def get_lyrics(title, artist):
-    """متن آهنگ — چندمنبعی با مچینگ امتیازی: LRCLIB ← lyrics.ovh ← Genius."""
+    """متن آهنگ — چندمنبعی با مچینگ امتیازی: LRCLIB ← lyrics.ovh ← سایت‌های ایرانی ← Genius."""
     title = (title or "").strip()
     artist = (artist or "").strip()
     if not title:
@@ -1324,6 +1564,9 @@ def get_lyrics(title, artist):
     if txt:
         return txt
     txt = _ovh_lyrics(title, artist)
+    if txt:
+        return txt
+    txt = _sm_ir_site_lyrics(title, artist)
     if txt:
         return txt
     return _genius_lyrics(title, artist)
