@@ -4729,6 +4729,13 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     matched.sort(key=_match_score, reverse=True)
                     candidates = matched
                     chosen = matched[0]
+                elif all_entries:
+                    # برگشت به رفتار قبل (دستور پرهام ۲۰۲۶-۱۲-۰۷): هیچ
+                    # آپلودی از بارِ سخت‌گیر رد نشد → از کاربر انتخاب
+                    # نمی‌خوایم؛ بهترین امتیازِ موجود خودکار انتخاب می‌شه.
+                    ranked = sorted(all_entries, key=_match_score, reverse=True)
+                    candidates = ranked
+                    chosen = ranked[0]
             if not chosen and not (artist or title):
                 chosen = entries[0]
             if not chosen:
@@ -7923,13 +7930,13 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
         except Exception:
             pass
         if search_query:
-            # وقتی تشخیص قطعی نیست (score پایین / تشخیص از روی متن)، به‌جای
-            # دانلود کورکورانه، لیست کاندیدا نشون بده تا کاربر خودش آهنگ درست
-            # رو انتخاب کنه (جلوگیری از دانلود آهنگ غلط).
+            # برگشت به رفتار قبل (دستور پرهام ۲۰۲۶-۱۲-۰۷): تشخیص هر اسمی
+            # داد، بات خودش بهترین آپلود رو انتخاب می‌کنه و می‌فرسته —
+            # از کاربر انتخاب نمی‌خواد.
             await search_and_send_music_options(
                 chat_id, ctx, search_query, cb_prefix="igms",
                 result_key="_ig_music_results", update=update,
-                auto_pick=confident,
+                auto_pick=True,
                 artist=audd_artist, title=audd_title,
                 genesis_url=url,
                 verify_url=url,
@@ -9353,25 +9360,14 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         sent_msg = None
         kind_label = "آهنگ" if job.get("is_audio") else "فایل"
 
-        # وریفای قبل از ارسال (قانون پرهام: تا مطمئن نشدی نفرست): جاب‌های
-        # مسیر «پیدا کردن آهنگ» صدای منبع رو دارن — فایل دانلودشده رو
-        # باهاش مقایسه کن؛ نخوند → فایل رو پاک کن و نفرست.
+        # وریفای قبل از ارسال: جاب‌های مسیر «پیدا کردن آهنگ» صدای منبع رو
+        # دارن — فایل دانلودشده باهاش مقایسه و نتیجه فقط لاگ می‌شه.
+        # (برگشت به رفتار قبل، دستور پرهام ۲۰۲۶-۱۲-۰۷: جلوی ارسال رو
+        # نمی‌گیره و از کاربر انتخاب نمی‌خواد؛ بات خودش می‌فرسته.)
         if job.get("verify_ref") and job.get("is_audio"):
             _sim = await asyncio.to_thread(
                 _chroma_best_sim, job["verify_ref"], path)
             print(f"[verify] sim={_sim:.3f} threshold={_VERIFY_SIM_THRESHOLD} path={path}", flush=True)
-            if _sim < _VERIFY_SIM_THRESHOLD:
-                try:
-                    if path and os.path.exists(path):
-                        os.remove(path)
-                except Exception:
-                    pass
-                try:
-                    await prog_msg.delete()
-                except Exception:
-                    pass
-                CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
-                return "__mismatch__"
 
         for attempt in range(max_retries):
             assumed_bps = get_assumed_upload_bps()
@@ -11127,7 +11123,7 @@ async def button(update, ctx):
             await search_and_send_music_options(
                 chat_id, ctx, search_query, cb_prefix="ms",
                 result_key="_music_results", update=update,
-                auto_pick=confident,
+                auto_pick=True,
                 artist=audd_artist, title=audd_title,
                 verify_url=url,
             )
@@ -11636,7 +11632,7 @@ async def _vf_identify(update, ctx, file_id, kind):
         await search_and_send_music_options(
             chat_id, ctx, query,
             cb_prefix="ms", result_key="_music_results",
-            update=update, auto_pick=bool(confident),
+            update=update, auto_pick=True,
             artist=artist, title=title, verify_url=vkey,
         )
         if not confident:
