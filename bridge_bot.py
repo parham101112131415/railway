@@ -11417,6 +11417,87 @@ async def handle_voice(update, ctx):
                 pass
 
 
+async def handle_video(update, ctx):
+    """ویدیو/ویدیونوت/فایل ویدیویی → استخراج صدا → همون موتور تشخیص ویس/ریلز
+    (_identify_from_audio_file) → لیست آهنگ + دانلود با وریفای صدا قبل از
+    ارسال. (افزوده‌شده ۲۰۲۶-۱۲-۰۷ به دستور پرهام: قبلاً هیچ هندلری برای
+    ویدیو نبود و بات به ویدیو سکوت می‌کرد.)"""
+    _vuid = update.effective_user.id if update.effective_user else None
+    if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
+        return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
+    chat_id = update.effective_chat.id
+    msg = update.message
+    vid = msg.video or msg.video_note
+    if not vid and msg.document and (msg.document.mime_type or "").startswith("video/"):
+        vid = msg.document
+    if not vid:
+        return
+    wait = await msg.reply_text("🎬 در حال تشخیص آهنگ از ویدیو...")
+    _ts = int(datetime.now().timestamp())
+    _dir = getattr(cfg, "DOWNLOAD_DIR", getattr(dl, "DOWNLOAD_DIR", "/tmp"))
+    raw = os.path.join(_dir, f"video_{chat_id}_{_ts}.src")
+    clean = os.path.join(_dir, f"video_{chat_id}_{_ts}.mp3")
+    vkey = f"video:{chat_id}:{_ts}"
+    try:
+        tg_file = await vid.get_file()
+        await tg_file.download_to_drive(raw)
+        # استخراج صدا از ویدیو + همون تمیزکاری مسیر ویس
+        _af = ("highpass=f=60,lowpass=f=17000,"
+               "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.3,"
+               "loudnorm=I=-15:TP=-1.5:LRA=11")
+        try:
+            _proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-i", raw, "-vn", "-ac", "1", "-ar", "44100",
+                "-af", _af, "-b:a", "160k", clean,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(_proc.communicate(), timeout=300)
+        except Exception as e:
+            print(f"[video-id] استخراج صدا ناموفق: {type(e).__name__}", flush=True)
+        if not (os.path.exists(clean) and os.path.getsize(clean) > 2000):
+            await wait.edit_text(
+                "❌ از این ویدیو صدایی درنیومد — یا صدا نداره یا فرمتش رو نتونستم بخونم.")
+            return
+
+        async def _vstatus(txt):
+            try:
+                await wait.edit_text(txt)
+            except Exception:
+                pass
+
+        query, artist, title, source, confident = await _identify_from_audio_file(
+            clean, vkey, on_status=_vstatus)
+        if not query:
+            await wait.edit_text(
+                "❌ آهنگی توی این ویدیو تشخیص داده نشد. ویدیویی بفرست که آهنگش واضح‌تر شنیده بشه.")
+            return
+        _label = f"{artist} - {title}" if title else query
+        await wait.edit_text(f"🎵 پیدا شد: {_label}\n🔍 در حال جستجو...")
+        await search_and_send_music_options(
+            chat_id, ctx, query,
+            cb_prefix="ms", result_key="_music_results",
+            update=update, auto_pick=bool(confident),
+            artist=artist, title=title, verify_url=vkey,
+        )
+        if not confident:
+            try:
+                SESS.setdefault(chat_id, {})["url"] = vkey
+            except Exception:
+                pass
+    except Exception as e:
+        try:
+            await wait.edit_text(f"❌ خطا در تشخیص: {e}")
+        except Exception:
+            pass
+    finally:
+        for _p in (raw, clean):
+            try:
+                if _p and os.path.exists(_p):
+                    os.remove(_p)
+            except Exception:
+                pass
+
+
 XRAY_CONFIG_PATH = os.path.join(
     getattr(dl, "SCRIPT_DIR", os.path.dirname(os.path.abspath(__file__))),
     "xray_tunnel_config.json",
@@ -11672,6 +11753,9 @@ def main():
         # ---- bridge handlers (owner-gated as before)
         a.add_handler(CallbackQueryHandler(button))
         a.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
+        a.add_handler(MessageHandler(
+            filters.VIDEO | filters.VIDEO_NOTE | filters.Document.VIDEO,
+            handle_video))
         a.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_link))
 
         # غیر از مالک: فقط جوابِ «سیکتیر»
