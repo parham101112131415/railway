@@ -429,6 +429,33 @@ def tag_mp3(path, info, cover_bytes=None):
     audio.save()
 
 
+_SEP_MODEL = "UVR-MDX-NET-Inst_HQ_4.onnx"
+
+
+def separate_stems_sync(src_path, out_dir):
+    """جداسازی صدای خواننده از موزیک پس‌زمینه با audio-separator
+    (مدل MDX-Net روی ONNX — سبک و بدون نیاز به دانلودِ دوباره: مدل روی
+    والیوم دائمی نگه داشته می‌شه). برمی‌گردونه (vocals_path, inst_path)؛
+    هرکدوم پیدا نشه None. (دستور پرهام ۲۰۲۶-۱۲-۰۷)"""
+    from audio_separator.separator import Separator
+    model_dir = os.path.join(DATA_DIR, "sep_models")
+    os.makedirs(model_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
+    sep = Separator(output_dir=out_dir, output_format="MP3",
+                    model_file_dir=model_dir)
+    sep.load_model(model_filename=_SEP_MODEL)
+    outs = sep.separate(src_path)
+    voc = inst = None
+    for o in outs or []:
+        p = o if os.path.isabs(o) else os.path.join(out_dir, o)
+        low = os.path.basename(p).lower()
+        if "vocal" in low:
+            voc = p
+        elif "instrument" in low or "inst" in low:
+            inst = p
+    return voc, inst
+
+
 # ------------------------------------------------------------ full info ----
 import time as _time
 import urllib.parse as _uparse
@@ -1403,6 +1430,7 @@ def song_action_buttons(sid, quality):
         [InlineKeyboardButton("⚡ تند", callback_data=f"nc:{quality}:{sid}"),
          InlineKeyboardButton("🐌 کند", callback_data=f"sl:{quality}:{sid}")],
         [InlineKeyboardButton("🔄 کیفیت دیگه", callback_data=f"rq:{sid}")],
+        [InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data=f"sep:{sid}")],
     ])
 
 
@@ -2070,6 +2098,100 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 pass
         return
 
+    if data.startswith("sep:"):
+        # جدا کردن صدای خواننده از موزیک پس‌زمینه (دستور پرهام ۲۰۲۶-۱۲-۰۷)
+        sid = data.split(":", 1)[1]
+        status = await q.message.reply_text("🎚 دارم صدا و موزیک رو از هم جدا می‌کنم… ⏳ (چند دقیقه طول می‌کشه)")
+        try:
+            if sid.startswith("yt:"):
+                info = {"title": "YouTube audio", "artist": "Unknown", "cover_url": None,
+                        "album": None, "year": None, "duration": None, "track_no": None, "sid": sid}
+            elif sid.startswith("q:"):
+                info = _pending.get(sid[2:])
+                if not info:
+                    await status.edit_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
+                    return
+                info = dict(info)
+                info["sid"] = sid
+            else:
+                info = await loop.run_in_executor(None, spotify_track_info, sid)
+                if not info:
+                    await status.edit_text("نتونستم اطلاعات آهنگ رو بگیرم 😕")
+                    return
+                info["sid"] = sid
+            tmpd = tempfile.mkdtemp(prefix="sepv_", dir="/tmp")
+            src = os.path.join(tmpd, "src.mp3")
+            ytid = info.get("ytid") or (sid[3:] if sid.startswith("yt:") else None)
+            dl_query = f"{info['artist']} {info['title']}" if not ytid else None
+
+            def _dl():
+                import subprocess as sp
+                target = f"https://www.youtube.com/watch?v={ytid}" if ytid else "ytsearch1:" + dl_query
+                cmd = ["yt-dlp", target, "-x", "--audio-format", "mp3",
+                       "--audio-quality", "0", "--ffmpeg-location", FF,
+                       "-o", src.replace(".mp3", ".%(ext)s"),
+                       "--no-playlist", "-q", "--js-runtimes", "deno,node",
+                       "--extractor-args", "youtube:player_client=ios,android"]
+                sp.run(cmd, capture_output=True, timeout=300)
+                if not os.path.exists(src):
+                    base = os.path.dirname(src)
+                    c = [os.path.join(base, f) for f in os.listdir(base) if f.endswith(".mp3")]
+                    if c:
+                        os.rename(c[0], src)
+            await loop.run_in_executor(None, _dl)
+            if not os.path.exists(src):
+                await status.edit_text("دانلود ناموفق بود 😕")
+                return
+            voc, inst = await loop.run_in_executor(None, lambda: separate_stems_sync(src, tmpd))
+            if not voc and not inst:
+                await status.edit_text("جداسازی انجام نشد 😕")
+                return
+            cover_bytes = None
+            if info.get("cover_url"):
+                try:
+                    cover_bytes = await loop.run_in_executor(None, http_get, info["cover_url"])
+                except Exception:
+                    cover_bytes = None
+            base = safe_file_name(f"{info['artist']} - {info['title']}")
+            sent_any = False
+            for path, suffix, fa in ((voc, "Vocals", "🎤 فقط صدای خواننده"),
+                                     (inst, "Instrumental", "🎼 فقط موزیک (بک‌گراند)")):
+                if not path or not os.path.exists(path):
+                    continue
+                stem_info = dict(info)
+                stem_info["title"] = f"{info['title']} ({suffix})"
+                await loop.run_in_executor(None, lambda p=path, si=stem_info: tag_mp3(p, si, cover_bytes))
+                named = os.path.join(tmpd, f"{base} ({suffix}).mp3")
+                try:
+                    os.rename(path, named)
+                    path = named
+                except Exception:
+                    pass
+                with open(path, "rb") as f:
+                    await q.message.reply_audio(
+                        audio=f, performer=info["artist"], title=stem_info["title"],
+                        caption=f"{fa}\n🎵 {info['artist']} – {info['title']}")
+                sent_any = True
+            try:
+                await status.delete()
+            except Exception:
+                pass
+            if sent_any:
+                record_download(q.message.chat_id)
+        except Exception as e:
+            log.exception("stem separation failed")
+            try:
+                await status.edit_text(f"نشد 😞 ({str(e)[:120]})")
+            except Exception:
+                pass
+        finally:
+            try:
+                import shutil
+                shutil.rmtree(tmpd, ignore_errors=True)
+            except Exception:
+                pass
+        return
+
     if data.startswith("sim:"):
         sid = data.split(":", 1)[1]
         await q.message.reply_text("🎧 دارم آهنگ‌های مشابه رو پیدا می‌کنم…")
@@ -2136,7 +2258,7 @@ async def on_inline(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 
 # Callback prefixes owned by the music module (no collision with bridge_bot).
-MUSIC_CB_PATTERN = r"^(set|mq|mqam|rq|lyr|tr|lrc|nc|sl|sim|psim):"
+MUSIC_CB_PATTERN = r"^(set|mq|mqam|rq|lyr|tr|lrc|nc|sl|sim|psim|sep):"
 
 # Music link domains (YouTube intentionally excluded -> handled by bridge_bot).
 _MUSIC_DOMAINS_RE = re.compile(
