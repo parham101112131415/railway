@@ -4282,6 +4282,24 @@ def _clean_song_title(raw):
     return s
 
 
+def _candidate_artist_title(raw, artist=None):
+    """حدس «خواننده - آهنگ» از عنوان یوتیوبِ یه کاندیدا — برای وقتی که
+    artist/title از تشخیص نداریم و فقط عنوان یوتیوبه.
+    شکل «آهنگ | خواننده» رو هم می‌فهمه («ز یاد من نمیرود... | فرهاد»):
+    اگه بخش بعد از | جداکننده‌ی « - » نداره و کوتاهه، خودِ خواننده‌ست و
+    بخش قبلش اسم آهنگه — نه برعکس (درس ۲۰۲۶-۱۲-۰۸: _clean_song_title
+    بخش بعد از | رو اسم آهنگ فرض می‌کرد و «فرهاد» تنها می‌موند)."""
+    s = (raw or "").strip()
+    if "|" in s:
+        left, right = s.rsplit("|", 1)
+        left, right = left.strip(), right.strip()
+        if (right and left and not any(sep in right for sep in (" - ", "–", "—", "-"))
+                and len(right.split()) <= 3 and len(left) > len(right)):
+            return _normalize_song_meta(right, left, s)
+    t_clean = _clean_song_title(s)
+    return _guess_artist_title(t_clean, artist)
+
+
 def _guess_artist_title(clean, artist):
     """حدس «خواننده - آهنگ» از عنوان تمیز. جداکننده‌ها: " - "، – ، — ، و حتی -
     بدون فاصله (مثل «Hayedeh-Afsaneh Hasty»). اسم کانال رو هیچ‌وقت آرتیست نمی‌کنه."""
@@ -4388,7 +4406,7 @@ async def make_song_download_job(chosen, artist=None, title=None, prefetch_lyric
     lyrics_title = (title or "").strip()
     t_clean = _clean_song_title(t)
     if not lyrics_title:
-        lyrics_artist, lyrics_title = _guess_artist_title(t_clean, lyrics_artist)
+        lyrics_artist, lyrics_title = _candidate_artist_title(t, lyrics_artist)
         # بدون جداکننده، اسم کانال رو آرتیست نکن — عنوانِ تمیز خودش می‌مونه
 
     # عنوان‌های مخلوط لاتین+فارسی (مثل «Bekhatere Tou ویگن بخاطره تو») را
@@ -4909,16 +4927,19 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                                 await msg.edit_text(f"🎵 {cand.get('title') or t}\n⬇️ در حال دانلود (تلاش {ci} از {len(candidates)})...")
                             except Exception:
                                 pass
-                            job2 = dict(job)
-                            job2["url"] = cand_url
-                            job2["inf"] = cand
-                            job2.pop("_cancel_id", None)
-                            try:
-                                cand_thumb = cand.get("thumbnail") or (cand.get("thumbnails") or [{}])[-1].get("url")
-                            except Exception:
-                                cand_thumb = None
-                            if cand_thumb:
-                                job2["tag_cover_url"] = cand_thumb
+                            # تگ‌ها رو از خودِ کاندیدا بساز، نه از آپلودِ اولی:
+                            # dict(job) اسم/کاور/دکمه‌ی متنِ آهنگِ اشتباه رو نگه
+                            # می‌داشت و آهنگِ درست با اسمِ غلط می‌رفت (درس
+                            # ۲۰۲۶-۱۲-۰۸: «ز یاد من نمی‌رود» با اسم «Farhad
+                            # Darya – دریا تو بارانی» فرستاده شد، با این‌که
+                            # فایلِ درست بود). وریفای هم از جابِ اولی می‌مونه.
+                            job2 = await make_song_download_job(
+                                cand if isinstance(cand, dict) else {"url": cand_url, "title": cand.get("title") or t},
+                                artist=artist, title=title, prefetch_lyrics=False)
+                            job2["auto_picked"] = True
+                            job2["verify_ref"] = job.get("verify_ref")
+                            if genesis_url:
+                                _attach_genesis_retry(job2, genesis_url)
                             result = await run_single_job(update, ctx, job2, quiet_fail=True)
                             if result == "__mismatch__":
                                 _saw_mismatch = True
