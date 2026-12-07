@@ -5,6 +5,7 @@ FROM python:3.11-slim
 # ffmpeg برای دانلودر و برش/ادغام صدا و ویدیو لازمه
 # libssl3/zlib1g/libstdc++6 برای باینری telegram-bot-api لازمه
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     ffmpeg \
     ca-certificates \
     curl \
