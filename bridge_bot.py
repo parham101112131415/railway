@@ -389,7 +389,7 @@ async def _fetch_lrclib(params):
 
 
 _IR_LYRICS_SITES = ("systemmusic.ir", "melonmusic.ir", "krakenmusic.ir", "opxmusic.ir", "imimusic.ir",
-                    "songsara.net", "musicdel.ir", "irtext.ir", "lachini.com", "lyricstranslate.com",
+                    "songsara.net", "musicdel.ir", "gisomusic.com", "irtext.ir", "lachini.com", "lyricstranslate.com",
                     "tarafdari.com", "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
                     "navahang.com", "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir",
                     "raz-music.ir", "mifa-music.ir", "musics-fa.com", "mokhtalefmusic.com")
@@ -556,18 +556,39 @@ async def _fetch_ir_site_lyrics(artist, title, query=None, keys_override=None):
                f"{artist or ''} {_t_noz}".strip()):
         if _v and _v not in queries:
             queries.append(_v)
-    return await asyncio.to_thread(_ir_site_sync, queries, keys, must_have)
+    return await _fetch_ir_site_lyrics_proxied(queries, keys, must_have)
 
 
-def _ir_site_sync(queries, keys, must_have=()):
-    """جستجو+دریافتِ هم‌زمان (تو thread) — curl_cffi چون DDG فینگرپرینت aiohttp رو چلنج می‌کنه."""
+async def _fetch_ir_site_lyrics_proxied(queries, keys, must_have=()):
+    """اول مستقیم، اگه نشد یه دور از تونل DL_PROXY. (تست لوکال ۲۰۲۶-۱۲-۰۸:
+    پروکسیِ این سرور DDG رو تایم‌اوت می‌ده، پس پروکسی هرگز مسیر اول نیست —
+    فقط شانس دومه.)"""
+    out = await asyncio.to_thread(_ir_site_sync, queries, keys, must_have, False)
+    if out:
+        return out
+    if os.environ.get("DL_PROXY", "").strip():
+        print("[lyrics] ir-site direct failed → retry via DL_PROXY", flush=True)
+        out = await asyncio.to_thread(_ir_site_sync, queries, keys, must_have, True)
+    return out
+
+
+def _ir_site_sync(queries, keys, must_have=(), use_proxy=False):
+    """جستجو+دریافتِ هم‌زمان (تو thread) — curl_cffi چون DDG فینگرپرینت aiohttp رو چلنج می‌کنه.
+    مسیر اول همیشه مستقیمه (روی ریلوی DDG مستقیم جواب می‌ده)؛ اگه چیزی پیدا نشد
+    و DL_PROXY ست باشه، یه دور هم از تونل (آی‌پی تمیز پنل) امتحان می‌شه —
+    چون صفحه‌های سایت‌های ایرانی از آی‌پی دیتاسنتر ریلوی تایم‌اوت می‌دن
+    (درس ۲۰۲۶-۱۲-۰۸: آهنگ و طرفداری هر دو curl 28 خوردن)."""
     if isinstance(queries, str):
         queries = [queries]
     try:
         import curl_cffi.requests as _cr
-        s = _cr.Session(impersonate="chrome")
+        _px = os.environ.get("DL_PROXY", "").strip() if use_proxy else ""
+        _proxies = {"http": _px, "https": _px} if _px else None
+        s = _cr.Session(impersonate="chrome", proxies=_proxies)
         s.headers.update({"User-Agent": _IR_UA, "Referer": "https://duckduckgo.com/",
                           "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8"})
+        if _px:
+            print(f"[lyrics] ir-site via DL_PROXY", flush=True)
     except Exception as e:
         print(f"[lyrics] ir-site curl_cffi: {e}", flush=True)
         return None
@@ -575,7 +596,7 @@ def _ir_site_sync(queries, keys, must_have=()):
     candidates = []
     for q in (queries or []):
         try:
-            resp = s.get("https://html.duckduckgo.com/html/?q=" + _up.quote(q), timeout=12)
+            resp = s.get("https://html.duckduckgo.com/html/?q=" + _up.quote(q) + "&kl=ir-fa", timeout=15)
             body = resp.text
             for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S):
                 href = m.group(1)
@@ -594,20 +615,21 @@ def _ir_site_sync(queries, keys, must_have=()):
         # فقط از کوئری دوم اومد؛ با قطعِ زودهنگام اصلاً دیده نمی‌شد).
         if len(candidates) >= 8:
             break
+    print(f"[lyrics] ir-site candidates: {len(candidates)}", flush=True)
     page = None
     if not candidates:
         # فالبک: جستجوی خود سایت‌ها (آهنگ‌هایی که توی ایندکس داخلیشون هست)
         try:
             for dom in _IR_LYRICS_SITES:
                 u = f"https://{dom}/?s={_up.quote(keys[0])}"
-                r2 = s.get(u, timeout=8)
+                r2 = s.get(u, timeout=12)
                 if r2.status_code == 200 and keys[0] in r2.text:
                     candidates.append(u)
                     break
         except Exception:
             pass
     # ترتیب ترجیح: اول سایت‌های متن‌محور/سریع، بعد بقیه (مثل tarafdari که از IP خارجی فیلتره)
-    prefer = ("lachini.com", "systemmusic.ir", "songsara.net", "musicdel.ir", "irtext.ir",
+    prefer = ("lachini.com", "systemmusic.ir", "songsara.net", "musicdel.ir", "gisomusic.com", "irtext.ir",
               "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir", "raz-music.ir",
               "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
               "lyricstranslate.com", "krakenmusic.ir", "melonmusic.ir", "opxmusic.ir", "imimusic.ir",
@@ -618,11 +640,12 @@ def _ir_site_sync(queries, keys, must_have=()):
         pass
     for url in candidates[:5]:
         try:
-            rp = s.get(url, timeout=10)
+            rp = s.get(url, timeout=20)
         except Exception as e:
             print(f"[lyrics] ir-site {url[:70]}: {e}", flush=True)
             continue
         if rp.status_code != 200:
+            print(f"[lyrics] ir-site {url[:70]}: status {rp.status_code}", flush=True)
             continue
         if must_have:
             try:
@@ -640,6 +663,8 @@ def _ir_site_sync(queries, keys, must_have=()):
                 continue
             if out:
                 return out
+        print(f"[lyrics] ir-site {url[:70]}: no lyrics extracted", flush=True)
+    print(f"[lyrics] ir-site: no lyrics found ({len(candidates)} candidates tried)", flush=True)
     return None
 
 
@@ -662,14 +687,19 @@ def _genius_extract(page_html):
     return text or None
 
 
-def _genius_sync(queries, must_contain=None):
+def _genius_sync(queries, must_contain=None, use_proxy=False):
     """اول با API جستجوی خود genius.com صفحه‌ی آهنگ رو پیدا می‌کنه (دقیق و بدون کلید)؛
-    اگه جواب نداد، فالبک DDG. متن از کانتینرهای متنِ صفحه جدا می‌شه (تو thread)."""
+    اگه جواب نداد، فالبک DDG. متن از کانتینرهای متنِ صفحه جدا می‌شه (تو thread).
+    use_proxy=True: از تونل DL_PROXY (آی‌پی تمیز) — وقتی مستقیم 403 می‌ده."""
     try:
         import curl_cffi.requests as _cr
-        s = _cr.Session(impersonate="chrome")
+        _px = os.environ.get("DL_PROXY", "").strip() if use_proxy else ""
+        _proxies = {"http": _px, "https": _px} if _px else None
+        s = _cr.Session(impersonate="chrome", proxies=_proxies)
         s.headers.update({"User-Agent": _IR_UA, "Referer": "https://duckduckgo.com/",
                           "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.8"})
+        if _px:
+            print(f"[lyrics] genius via DL_PROXY", flush=True)
     except Exception as e:
         print(f"[lyrics] genius curl_cffi: {e}", flush=True)
         return None
@@ -745,7 +775,13 @@ async def _fetch_genius_lyrics(artist, title, extra_queries=None, must_contain=N
         queries.append(title)
     if not queries:
         return None
-    return await asyncio.to_thread(_genius_sync, queries, must_contain)
+    out = await asyncio.to_thread(_genius_sync, queries, must_contain, False)
+    if out:
+        return out
+    if os.environ.get("DL_PROXY", "").strip():
+        print("[lyrics] genius direct failed → retry via DL_PROXY", flush=True)
+        out = await asyncio.to_thread(_genius_sync, queries, must_contain, True)
+    return out
 
 
 async def fetch_lyrics(artist, title, raw_title=None):
@@ -4894,28 +4930,11 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     elif result != "__cancelled__":
                         if _saw_mismatch:
                             # فایل‌ها دانلود شدن ولی صداشون با صدای منبع
-                            # نخوند — عمداً نفرستادیم؛ لیست رو نشون بده
-                            # تا خودش اگه یکیش درسته انتخاب کنه.
-                            # اسنیپت رو دوباره برگردون تو کش تا کلیک روی
-                            # لیست هم وریفای بشه (finally ته تابع پاکش نکنه).
-                            if _vref and verify_url:
-                                _SONG_VERIFY_SRC[verify_url] = _vref
-                                _vref = None
-                            kb3 = []
-                            for i, e in enumerate(entries[:5]):
-                                _t3 = e.get("title") or "بدون عنوان"
-                                _d3 = e.get("duration")
-                                _ds3 = ""
-                                if _d3:
-                                    _m3, _s3 = divmod(int(_d3), 60)
-                                    _ds3 = f" ({_m3}:{_s3:02d})"
-                                kb3.append([InlineKeyboardButton(f"🎵 {_t3}{_ds3}", callback_data=f"{cb_prefix}:{i}")])
-                            kb3.append([InlineKeyboardButton("❌ لغو", callback_data=f"{cb_prefix}:cancel")])
-                            SESS.setdefault(chat_id, {})[result_key] = entries[:5]
+                            # نخوند — عمداً نفرستادیم تا آهنگ اشتباه دستت
+                            # نرسه. (دستور پرهام ۲۰۲۶-۱۲-۰۷: لیست و
+                            # «کدومو می‌خوای» نشون نده — فقط پیام صادقانه.)
                             await msg.edit_text(
-                                "🤔 یه آهنگ با این اسم پیدا کردم، ولی وقتی صداش رو با صدای ریلز/ویدیو مقایسه کردم بهش نخورد — واسه همین نفرستادمش که آهنگ اشتباهی دستت نرسه.\n"
-                                "اگه یکی از اینا درسته خودت انتخاب کن:",
-                                reply_markup=InlineKeyboardMarkup(kb3))
+                                "🤔 یه آهنگ با این اسم پیدا کردم، ولی وقتی صداش رو با صدای ریلز/ویدیو مقایسه کردم بهش نخورد — واسه همین نفرستادمش که آهنگ اشتباهی دستت نرسه.")
                         else:
                             await msg.edit_text("❌ دانلود ناموفق بود — چند آپلود مختلف این آهنگ امتحان شد ولی یوتیوب هیچ‌کدوم رو از این سرور نمی‌ده.")
             return
@@ -9385,13 +9404,26 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         kind_label = "آهنگ" if job.get("is_audio") else "فایل"
 
         # وریفای قبل از ارسال: جاب‌های مسیر «پیدا کردن آهنگ» صدای منبع رو
-        # دارن — فایل دانلودشده باهاش مقایسه و نتیجه فقط لاگ می‌شه.
-        # (برگشت به رفتار قبل، دستور پرهام ۲۰۲۶-۱۲-۰۷: جلوی ارسال رو
-        # نمی‌گیره و از کاربر انتخاب نمی‌خواد؛ بات خودش می‌فرسته.)
+        # دارن — فایل دانلودشده باهاش مقایسه می‌شه؛ اگه نخوند، فایل
+        # اشتباهه و فرستاده نمی‌شه (قانون پرهام: «تا وقتی مطمئن نشده
+        # از یه اهنگ نفرسته»). برخلاف نسخه‌ی قبل از برگشت، صدا زننده
+        # دیگه لیست «کدومو می‌خوای» نشون نمی‌ده — پیام صادقانه می‌ده.
         if job.get("verify_ref") and job.get("is_audio"):
             _sim = await asyncio.to_thread(
                 _chroma_best_sim, job["verify_ref"], path)
             print(f"[verify] sim={_sim:.3f} threshold={_VERIFY_SIM_THRESHOLD} path={path}", flush=True)
+            if _sim < _VERIFY_SIM_THRESHOLD:
+                print(f"[verify] mismatch sim={_sim:.3f} < {_VERIFY_SIM_THRESHOLD} → skip send", flush=True)
+                try:
+                    if path and os.path.exists(path):
+                        os.remove(path)
+                except Exception:
+                    pass
+                try:
+                    await prog_msg.edit_text("🤔 صدای این فایل با صدای منبع نمی‌خونه — رد شد.")
+                except Exception:
+                    pass
+                return "__mismatch__"
 
         for attempt in range(max_retries):
             assumed_bps = get_assumed_upload_bps()
