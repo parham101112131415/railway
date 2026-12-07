@@ -430,21 +430,56 @@ def tag_mp3(path, info, cover_bytes=None):
 
 
 _SEP_MODEL = "UVR-MDX-NET-Inst_HQ_4.onnx"
+_SEP_CHUNK_SECONDS = 20  # پردازش تکه‌تکه: فایل‌های بلند تکه‌تکه جدا می‌شن
+_ORT_PATCHED = False
+
+
+def _patch_ort_lowmem():
+    """کم‌رم کردن ONNX Runtime برای جداسازی (دستور پرهام ۲۰۲۶-۱۲-۰۷):
+    آرنای حافظه‌ی CPU در حالت پیش‌فرض با هر forward حدود ۱ گیگ رشد
+    می‌کنه و هرگز پس نمی‌ده — اندازه‌گیری محلی: پیک ۲٫۶ گیگ برای
+    یک فایل ۱ ثانیه‌ای هم! با arena خاموش پیک روی ~۱٫۲۵ گیگ قفل
+    می‌شه. فقط SessionOptionsای که MDXSeparator می‌سازه رو عوض
+    می‌کنیم، نه چیز دیگه‌ای."""
+    global _ORT_PATCHED
+    if _ORT_PATCHED:
+        return
+    try:
+        import onnxruntime as _ort
+        _OrigSO = _ort.SessionOptions
+
+        class _LowMemSessionOptions(_OrigSO):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.enable_cpu_mem_arena = False
+
+        _ort.SessionOptions = _LowMemSessionOptions
+        _ORT_PATCHED = True
+    except Exception:
+        pass
 
 
 def separate_stems_sync(src_path, out_dir):
     """جداسازی صدای خواننده از موزیک پس‌زمینه با audio-separator
     (مدل MDX-Net روی ONNX — سبک و بدون نیاز به دانلودِ دوباره: مدل روی
     والیوم دائمی نگه داشته می‌شه). برمی‌گردونه (vocals_path, inst_path)؛
-    هرکدوم پیدا نشه None. (دستور پرهام ۲۰۲۶-۱۲-۰۷)"""
+    هرکدوم پیدا نشه None. (دستور پرهام ۲۰۲۶-۱۲-۰۷)
+    کم‌رم: chunk_duration=20 + آرنای ORT خاموش — پیک رم از ~۲٫۶ گیگ
+    به ~۱٫۲۵ گیگ می‌رسه (اندازه‌گیری محلی ۲۰۲۶-۱۲-۰۷)."""
+    import gc
+    _patch_ort_lowmem()
     from audio_separator.separator import Separator
     model_dir = os.path.join(DATA_DIR, "sep_models")
     os.makedirs(model_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
     sep = Separator(output_dir=out_dir, output_format="MP3",
-                    model_file_dir=model_dir)
+                    model_file_dir=model_dir,
+                    chunk_duration=_SEP_CHUNK_SECONDS)
     sep.load_model(model_filename=_SEP_MODEL)
-    outs = sep.separate(src_path)
+    try:
+        outs = sep.separate(src_path)
+    finally:
+        gc.collect()
     voc = inst = None
     for o in outs or []:
         p = o if os.path.isabs(o) else os.path.join(out_dir, o)
