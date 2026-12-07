@@ -391,7 +391,8 @@ async def _fetch_lrclib(params):
 _IR_LYRICS_SITES = ("systemmusic.ir", "melonmusic.ir", "krakenmusic.ir", "opxmusic.ir", "imimusic.ir",
                     "songsara.net", "musicdel.ir", "irtext.ir", "lachini.com", "lyricstranslate.com",
                     "tarafdari.com", "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
-                    "navahang.com")
+                    "navahang.com", "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir",
+                    "raz-music.ir", "mifa-music.ir", "musics-fa.com", "mokhtalefmusic.com")
 _IR_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
           "Chrome/126.0.0.0 Safari/537.36")
 
@@ -542,11 +543,26 @@ async def _fetch_ir_site_lyrics(artist, title, query=None, keys_override=None):
     fa_artist = " ".join(w for w in (artist or "").split() if re.search(r"[؀-ۿ]", w)).strip()
     if fa_artist:
         must_have.append(fa_artist)
-    return await asyncio.to_thread(_ir_site_sync, q, keys, must_have)
+    # چند شکل کوئری برای DDG: سایت‌ها عنوان رو بدون نیم‌فاصله (ZWNJ)
+    # ایندکس می‌کنن و «متن آهنگ» آخر کوئری رتبه‌ی سایت‌های متن‌دار رو
+    # پایین میاره — هر سه شکل رو می‌گردیم و کاندیداها رو جمع می‌کنیم
+    # (درس ۲۰۲۶-۱۲-۰۷: «ز یاد من نمی‌رود» فقط با شکلِ بی‌نیم‌فاصله
+    # روی upmusics/upsong پیدا شد؛ با کوئری اصلی فقط طرفداری اومد که
+    # از IP خارجی تایم‌اوت می‌ده).
+    _t_noz = (title or "").replace("‌", "").strip()
+    queries = [q]
+    for _v in (f"{_t_noz} {artist or ''} متن آهنگ".strip(),
+               f"{_t_noz} {artist or ''}".strip(),
+               f"{artist or ''} {_t_noz}".strip()):
+        if _v and _v not in queries:
+            queries.append(_v)
+    return await asyncio.to_thread(_ir_site_sync, queries, keys, must_have)
 
 
-def _ir_site_sync(q, keys, must_have=()):
+def _ir_site_sync(queries, keys, must_have=()):
     """جستجو+دریافتِ هم‌زمان (تو thread) — curl_cffi چون DDG فینگرپرینت aiohttp رو چلنج می‌کنه."""
+    if isinstance(queries, str):
+        queries = [queries]
     try:
         import curl_cffi.requests as _cr
         s = _cr.Session(impersonate="chrome")
@@ -556,21 +572,28 @@ def _ir_site_sync(q, keys, must_have=()):
         print(f"[lyrics] ir-site curl_cffi: {e}", flush=True)
         return None
     import urllib.parse as _up
-    try:
-        resp = s.get("https://html.duckduckgo.com/html/?q=" + _up.quote(q), timeout=12)
-        body = resp.text
-        candidates = []
-        for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S):
-            href = m.group(1)
-            mu = re.search(r"uddg=([^&]+)", href)
-            if mu:
-                href = _up.unquote(mu.group(1))
-            dom = re.search(r"https?://([^/]+)", href)
-            if dom and any(sd in dom.group(1).lower() for sd in _IR_LYRICS_SITES):
-                candidates.append(href)
-    except Exception as e:
-        print(f"[lyrics] ir-site search: {e}", flush=True)
-        return None
+    candidates = []
+    for q in (queries or []):
+        try:
+            resp = s.get("https://html.duckduckgo.com/html/?q=" + _up.quote(q), timeout=12)
+            body = resp.text
+            for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', body, re.S):
+                href = m.group(1)
+                mu = re.search(r"uddg=([^&]+)", href)
+                if mu:
+                    href = _up.unquote(mu.group(1))
+                dom = re.search(r"https?://([^/]+)", href)
+                if dom and any(sd in dom.group(1).lower() for sd in _IR_LYRICS_SITES):
+                    if href not in candidates:
+                        candidates.append(href)
+        except Exception as e:
+            print(f"[lyrics] ir-site search: {e}", flush=True)
+            continue
+        # زود قطع نکن: هر شکل کوئری رتبه‌بندی متفاوتی می‌ده و سایتِ
+        # درست ممکنه فقط توی شکلِ دوم/سوم ظاهر شه (۲۰۲۶-۱۲-۰۷: آپ‌موزیک
+        # فقط از کوئری دوم اومد؛ با قطعِ زودهنگام اصلاً دیده نمی‌شد).
+        if len(candidates) >= 8:
+            break
     page = None
     if not candidates:
         # فالبک: جستجوی خود سایت‌ها (آهنگ‌هایی که توی ایندکس داخلیشون هست)
@@ -585,14 +608,15 @@ def _ir_site_sync(q, keys, must_have=()):
             pass
     # ترتیب ترجیح: اول سایت‌های متن‌محور/سریع، بعد بقیه (مثل tarafdari که از IP خارجی فیلتره)
     prefer = ("lachini.com", "systemmusic.ir", "songsara.net", "musicdel.ir", "irtext.ir",
+              "upmusics.com", "upsong.ir", "teh-music.com", "bartarmusics.ir", "raz-music.ir",
               "rozmusic.com", "ahaang.com", "irjavan.com", "playmusic.ir",
               "lyricstranslate.com", "krakenmusic.ir", "melonmusic.ir", "opxmusic.ir", "imimusic.ir",
-              "navahang.com", "tarafdari.com")
+              "navahang.com", "mifa-music.ir", "musics-fa.com", "mokhtalefmusic.com", "tarafdari.com")
     try:
         candidates.sort(key=lambda u: next((i for i, d in enumerate(prefer) if d in u), 99))
     except Exception:
         pass
-    for url in candidates[:4]:
+    for url in candidates[:5]:
         try:
             rp = s.get(url, timeout=10)
         except Exception as e:
