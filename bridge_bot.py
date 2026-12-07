@@ -2408,6 +2408,7 @@ def build_ig_action_kb(batch=False, movie=True):
     if movie:
         kb.append([InlineKeyboardButton("🎬 شناسایی فیلم", callback_data="ig_movie")])
     kb.append([InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")])
+    kb.append([InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data="ig_sep")])
     kb += [
         [InlineKeyboardButton("⬇️ دانلود ویدیو", callback_data="q:best")],
         [InlineKeyboardButton("⭐ انتخاب کیفیت", callback_data="ig_video_menu")],
@@ -2441,6 +2442,9 @@ def build_quality_kb(inf, is_audio, selected=None, batch=False):
         kb.append([InlineKeyboardButton(f"{audio_mark}🎵 فقط صدا (MP3)", callback_data="qt:audio")])
         kb.append([InlineKeyboardButton("🔍 جستجوی موزیک", callback_data="music_search")])
         kb.append([InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ytfind")])
+        sep_mark = "✅ " if "sepstems" in selected else ""
+        kb.append([InlineKeyboardButton(
+            f"{sep_mark}🎚 جدا کردن صدا از آهنگ", callback_data="qt:sepstems")])
         soft_mark = "✅ " if "subs_soft" in selected else ""
         burn_mark = "✅ " if "subs_fa" in selected else ""
         kb.append([InlineKeyboardButton(
@@ -6190,6 +6194,7 @@ async def _send_reel_cached(ctx, chat_id, msg, url):
         [InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")],
         [InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")],
         [InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")],
+        [InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data="ig_sep")],
     ])
     try:
         await tg_call(ctx.bot.send_video, chat_id, ent["file_id"],
@@ -7036,6 +7041,7 @@ async def _send_reel_instant(ctx, chat_id, msg, url, inf):
         [InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="ig_audio")],
         [InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")],
         [InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")],
+        [InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data="ig_sep")],
     ])
     try:
         sent = await tg_call(
@@ -7230,6 +7236,8 @@ async def start_single(update, ctx, url):
                     _kb.append([InlineKeyboardButton("🎬 پیدا کردن فیلم", callback_data="ig_movie")])
                 if any(e.get("is_video") for e in entries):
                     _kb.append([InlineKeyboardButton("🔍 کامل‌ترین نسخه‌ی این صدا", callback_data="ig_fullaudio")])
+                if any(e.get("is_video") for e in entries):
+                    _kb.append([InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data="ig_sep")])
                 try:
                     await ctx.bot.send_message(
                         chat_id,
@@ -8304,6 +8312,148 @@ async def _fullaudio_pick_best(entries, vref):
     return scored[0]
 
 
+async def _send_stems(ctx, chat_id, src_audio, base_title, artist, cover_bytes, status_msg):
+    """هسته‌ی مشترک جداسازی: صدای خواننده و موزیک بک‌گراند رو از فایل
+    صوتی جدا می‌کنه و هر دو رو با اسم و تگ درست (و کاور اگه باشه)
+    می‌فرسته. (دستور پرهام ۲۰۲۶-۱۲-۰۷)"""
+    import tempfile as _tf
+    tmpd = _tf.mkdtemp(prefix="sep_", dir="/tmp")
+    try:
+        voc, inst = await asyncio.to_thread(
+            _music.separate_stems_sync, src_audio, tmpd)
+        if not voc and not inst:
+            try:
+                await status_msg.edit_text("❌ جداسازی انجام نشد 😕")
+            except Exception:
+                pass
+            return False
+        base = _music.safe_file_name(
+            f"{artist} - {base_title}" if artist else (base_title or "track"))
+        sent = False
+        for path, suffix, fa in ((voc, "Vocals", "🎤 فقط صدای خواننده"),
+                                 (inst, "Instrumental", "🎼 فقط موزیک (بک‌گراند)")):
+            if not path or not os.path.exists(path):
+                continue
+            _t = f"{base_title} ({suffix})" if base_title else suffix
+            try:
+                await asyncio.to_thread(
+                    _music.tag_mp3, path,
+                    {"title": _t, "artist": artist or "Unknown",
+                     "album": None, "year": None, "track_no": None},
+                    cover_bytes)
+            except Exception as e:
+                print(f"[sep] تگ‌گذاری ناموفق: {e}", flush=True)
+            named = os.path.join(tmpd, f"{base} ({suffix}).mp3")
+            try:
+                os.rename(path, named)
+                path = named
+            except Exception:
+                pass
+            try:
+                with open(path, "rb") as f:
+                    await ctx.bot.send_audio(
+                        chat_id, audio=f, performer=artist or None, title=_t,
+                        caption=f"{fa}\n🎵 {base}",
+                        read_timeout=600, write_timeout=600)
+                sent = True
+            except Exception as e:
+                print(f"[sep] ارسال استم ناموفق: {e}", flush=True)
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+        return sent
+    finally:
+        try:
+            import shutil as _sh
+            _sh.rmtree(tmpd, ignore_errors=True)
+        except Exception:
+            pass
+
+
+async def _sep_cover_bytes(inf):
+    """کاور از تامبنیل اینفو (اگه باشه) — بایت برمی‌گردونه یا None."""
+    try:
+        th_path = await asyncio.to_thread(dl.fetch_thumbnail, inf or {})
+        if th_path and os.path.exists(th_path):
+            with open(th_path, "rb") as f:
+                return f.read()
+    except Exception:
+        pass
+    return None
+
+
+async def execute_sep_job(update, ctx, job):
+    """جاب «جدا کردن صدا از آهنگ» برای لینک (منوی یوتیوب و بقیه‌ی لینک‌ها):
+    صدای لینک دانلود می‌شه، استم‌ها جدا و با تگ و کاور فرستاده می‌شن."""
+    chat_id = update.effective_chat.id
+    url = job.get("url")
+    inf = job.get("inf") or {}
+    status = await ctx.bot.send_message(
+        chat_id, "🎚 دارم صدا و موزیک رو از هم جدا می‌کنم… ⏳ (چند دقیقه طول می‌کشه)")
+    audio_path = None
+    try:
+        t0 = time.time() - 2
+        raw_path = await asyncio.to_thread(dl.download, url, None, True, None, None)
+        audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
+        if not audio_path:
+            await status.edit_text("❌ دانلود صدا ناموفق بود 😕")
+            return None
+        title = inf.get("title") or "track"
+        artist = inf.get("uploader") or inf.get("channel") or ""
+        cover = await _sep_cover_bytes(inf)
+        await _send_stems(ctx, chat_id, audio_path, title, artist, cover, status)
+    except Exception as e:
+        print(f"[sep] خطا: {e}", flush=True)
+        try:
+            await status.edit_text(f"❌ خطا در جداسازی: {e}")
+        except Exception:
+            pass
+    finally:
+        try:
+            if audio_path and os.path.exists(audio_path):
+                os.remove(audio_path)
+        except Exception:
+            pass
+    return None
+
+
+async def execute_ig_sep(update, ctx, url, inf):
+    """دکمه‌ی «🎚 جدا کردن صدا از آهنگ» زیر ریلز: صدای ریلز دانلود،
+    استم‌ها جدا و با تگ (و کاور تامبنیل ریلز اگه باشه) فرستاده می‌شن."""
+    chat_id = update.effective_chat.id
+    status = await ctx.bot.send_message(
+        chat_id, "🎚 دارم صدا و موزیک ریلز رو از هم جدا می‌کنم… ⏳ (چند دقیقه طول می‌کشه)")
+    audio_path = None
+    try:
+        pre = _reel_audio_preload_get(url)
+        if pre:
+            audio_path = pre
+        else:
+            t0 = time.time() - 2
+            raw_path = await asyncio.to_thread(dl.download, url, None, True, None, None)
+            audio_path = _resolve_actual_audio_path(raw_path, since_ts=t0)
+        if not audio_path:
+            await status.edit_text("❌ دانلود صدای ریلز ناموفق بود 😕")
+            return
+        title = (inf or {}).get("title") or "reel"
+        artist = (inf or {}).get("uploader") or ""
+        cover = await _sep_cover_bytes(inf)
+        await _send_stems(ctx, chat_id, audio_path, title, artist, cover, status)
+    except Exception as e:
+        print(f"[ig-sep] خطا: {e}", flush=True)
+        try:
+            await status.edit_text(f"❌ خطا در جداسازی: {e}")
+        except Exception:
+            pass
+    finally:
+        try:
+            if audio_path and os.path.exists(audio_path):
+                os.remove(audio_path)
+        except Exception:
+            pass
+
+
 async def execute_ig_full_audio(update, ctx, url, inf):
     """دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» — صدای ریلز رو می‌گیره، اسم
     آهنگ رو با موتورهای تشخیص پیدا می‌کنه، یوتیوب + ساندکلاد + وب رو
@@ -8486,6 +8636,9 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         return None
     if job.get("ig_full_audio"):
         await execute_ig_full_audio(update, ctx, job.get("url"), job.get("inf") or {})
+        return None
+    if job.get("sep_stems"):
+        await execute_sep_job(update, ctx, job)
         return None
     url = job["url"]
     # لاین سریع (مکانیزم جنسیس): اطلاعات کامل آهنگ هم‌زمان با دانلود گرفته می‌شه
@@ -10198,8 +10351,9 @@ async def button(update, ctx):
         want_soft = "subs_soft" in sel
         want_burn = "subs_fa" in sel
         want_compress = "compress" in sel
+        want_sep = "sepstems" in sel
         for key in sel:
-            if key in ("subs_soft", "subs_fa", "compress"):
+            if key in ("subs_soft", "subs_fa", "compress", "sepstems"):
                 continue  # فلگ‌ها جدا اعمال می‌شن
             job = {"url": base_url, "inf": inf, "fmt": None, "is_audio": False}
             if key == "best":
@@ -10245,6 +10399,10 @@ async def button(update, ctx):
                 job["send_to_telegram"] = True
                 job["ig_kind"] = "reel"
             jobs.append(job)
+        if want_sep:
+            jobs.append({"url": base_url, "inf": inf, "fmt": None,
+                         "is_audio": False, "sep_stems": True,
+                         "send_to_telegram": True})
         # انتخاب کیفیت صدا برای آهنگ‌ها: همیشه اول بپرس (128/192/320)،
         # بعد جاب‌ها رو اجرا کن (دستور پرهام ۲۰۲۶-۱۲-۰۵: سؤال کیفیت برگرده؛
         # کیفیت ذخیره‌شده فقط فال‌بکه، جای سؤال رو نمی‌گیره).
@@ -10263,7 +10421,7 @@ async def button(update, ctx):
             await q.message.delete()
         except Exception:
             pass
-        only_video = all(not j["is_audio"] and not j.get("subs_only") for j in jobs)
+        only_video = all(not j["is_audio"] and not j.get("subs_only") and not j.get("sep_stems") for j in jobs)
         if s.get("mode") != "batch" and only_video:
             SESS[chat_id]["awaiting_clip"] = jobs
             await ctx.bot.send_message(
@@ -10590,6 +10748,53 @@ async def button(update, ctx):
 
         await q.answer("🔍 دارم کامل‌ترین نسخه رو می‌گردم...")
         await execute_ig_full_audio(update, ctx, url, inf)
+        return
+
+    # ─── Instagram: جدا کردن صدا از آهنگ (ستم وکال/اینسترومنتال) ───
+    if data == "ig_sep":
+        if not s:
+            await ctx.bot.send_message(chat_id, "منقضی شده — لینک‌ها رو دوباره بفرست")
+            return
+        cur = s.get("_cur") or {}
+        inf = cur.get("inf") or s.get("inf")
+        url = cur.get("url") or s.get("url")
+        if not inf or not url:
+            await ctx.bot.send_message(chat_id, "❌ اطلاعات ویدیو نیست — دوباره لینک بفرست")
+            return
+        if s.get("mode") == "batch":
+            job = {"url": url, "inf": inf, "is_audio": False,
+                   "sep_stems": True, "send_to_telegram": True}
+            try:
+                save_link_pref(url, job)
+            except Exception:
+                pass
+            s.setdefault("jobs", []).append(job)
+            n = s.get("idx", 0) + 1
+            total = len(s.get("links") or [])
+            await tg_call(
+                ctx.bot.send_message, chat_id,
+                f"✅ جداسازی صدا از آهنگ به صف اضافه شد ({n}/{total})\n"
+                f"بعد از انتخاب همه‌ی لینک‌ها، یکی‌یکی انجام می‌شه.")
+            s["idx"] = n
+            await process_next_in_batch(update, ctx)
+            return
+        await q.answer("🎚 دارم جدا می‌کنم...")
+        await execute_ig_sep(update, ctx, url, inf)
+        return
+
+    # ─── فایل صوتی/ویدیویی ارسالی: پیدا کردن آهنگ / جداسازی ───
+    if data in ("vf_find", "vf_sep"):
+        vf = (s or {}).get("vf_file") or {}
+        file_id = vf.get("file_id")
+        if not file_id:
+            await q.answer("منقضی شده — فایل رو دوباره بفرست", show_alert=True)
+            return
+        await q.answer("🎵 دارم روش کار می‌کنم..." if data == "vf_find" else "🎚 دارم جدا می‌کنم...")
+        if data == "vf_find":
+            await _vf_identify(update, ctx, file_id, vf.get("kind") or "audio")
+        else:
+            await _vf_separate(update, ctx, file_id, vf.get("kind") or "audio",
+                               vf.get("name") or "")
         return
 
     # ─── Instagram: شناسایی فیلم با جستجوی تصویری واقعی گوگل لنز (SerpApi) ───
@@ -11339,29 +11544,63 @@ async def finalize_job(update, ctx, job, del_msg=None):
         await run_single_job(update, ctx, job)
 
 
+async def _vf_prompt(update, ctx, file_id, kind, name=""):
+    """برای فایل صوتی/ویدیویی ارسالی دو دکمه میاد: پیدا کردن آهنگ /
+    جدا کردن صدا از آهنگ — کار وقتی انجام می‌شه که کاربر انتخاب کنه.
+    (دستور پرهام ۲۰۲۶-۱۲-۰۷)"""
+    chat_id = update.effective_chat.id
+    SESS.setdefault(chat_id, {})["vf_file"] = {
+        "file_id": file_id, "kind": kind, "name": name or ""}
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎵 پیدا کردن آهنگ", callback_data="vf_find")],
+        [InlineKeyboardButton("🎚 جدا کردن صدا از آهنگ", callback_data="vf_sep")],
+    ])
+    await update.message.reply_text("🎧 با این فایل چی کار کنم؟ 👇", reply_markup=kb)
+
+
 async def handle_voice(update, ctx):
-    """ویس/فایل صوتی → تمیزکاری صدا → همون موتور تشخیص ریلز (AudD+Shazam+
-    ACRCloud موازی + کاور ملودی + رونویسی) → دانلود آهنگ با وریفای صدا قبل
-    از ارسال. (بازنویسی ۲۰۲۶-۱۲-۰۶: قبلاً فقط یه شاتِ خام به AudD بود.)"""
+    """ویس/فایل صوتی ارسالی → دو دکمه (پیدا کردن آهنگ / جداسازی)."""
     _vuid = update.effective_user.id if update.effective_user else None
     if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
         return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
-    chat_id = update.effective_chat.id
-    voice = update.message.voice or update.message.audio
-    if not voice:
+    media = update.message.voice or update.message.audio
+    if not media:
         return
-    wait = await update.message.reply_text("🎤 در حال تشخیص آهنگ از ویس...")
+    _name = getattr(media, "file_name", "") or ""
+    await _vf_prompt(update, ctx, media.file_id, "audio", _name)
+
+
+async def handle_video(update, ctx):
+    """ویدیو/ویدیونوت/فایل ویدیویی ارسالی → دو دکمه (پیدا کردن آهنگ /
+    جداسازی). (۲۰۲۶-۱۲-۰۷: قبلاً بات به ویدیو سکوت می‌کرد؛ اول هندلر
+    تشخیص خودکار ساخته شد و همون روز به دستور پرهام دکمه‌ای شد.)"""
+    _vuid = update.effective_user.id if update.effective_user else None
+    if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
+        return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
+    msg = update.message
+    vid = msg.video or msg.video_note
+    if not vid and msg.document and (msg.document.mime_type or "").startswith("video/"):
+        vid = msg.document
+    if not vid:
+        return
+    _name = getattr(vid, "file_name", "") or ""
+    await _vf_prompt(update, ctx, vid.file_id, "video", _name)
+
+
+async def _vf_identify(update, ctx, file_id, kind):
+    """دکمه‌ی «🎵 پیدا کردن آهنگ» روی فایل ارسالی: دانلود فایل، تمیزکاری
+    صدا، همون موتور تشخیص ریلز/ویس (_identify_from_audio_file)، بعد لیست
+    آهنگ + دانلود با وریفای صدا."""
+    chat_id = update.effective_chat.id
+    wait = await ctx.bot.send_message(chat_id, "🎤 در حال تشخیص آهنگ...")
     _ts = int(datetime.now().timestamp())
     _dir = getattr(cfg, "DOWNLOAD_DIR", getattr(dl, "DOWNLOAD_DIR", "/tmp"))
-    raw = os.path.join(_dir, f"voice_{chat_id}_{_ts}.src")
-    clean = os.path.join(_dir, f"voice_{chat_id}_{_ts}.mp3")
-    vkey = f"voice:{chat_id}:{_ts}"
+    raw = os.path.join(_dir, f"vf_{chat_id}_{_ts}.src")
+    clean = os.path.join(_dir, f"vf_{chat_id}_{_ts}.mp3")
+    vkey = f"{kind}:{chat_id}:{_ts}"
     try:
-        tg_file = await voice.get_file()
+        tg_file = await ctx.bot.get_file(file_id)
         await tg_file.download_to_drive(raw)
-        # تمیزکاری صدا: ویسِ ضبط‌شده با گوشی نویز محیط و صدای کم داره؛
-        # مونو + فیلتر باند موسیقی + بریدن سکوت اول/آخر + نرمال‌سازی بلندی
-        # شانس اثرانگشت رو خیلی بالا می‌بره.
         _af = ("highpass=f=60,lowpass=f=17000,"
                "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.3,"
                "loudnorm=I=-15:TP=-1.5:LRA=11")
@@ -11371,10 +11610,14 @@ async def handle_voice(update, ctx):
                 "-af", _af, "-b:a", "160k", clean,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL)
-            await asyncio.wait_for(_proc.communicate(), timeout=120)
+            await asyncio.wait_for(_proc.communicate(), timeout=300)
         except Exception as e:
-            print(f"[voice-id] تمیزکاری ناموفق: {type(e).__name__} → فایل خام", flush=True)
+            print(f"[vf-id] تمیزکاری ناموفق: {type(e).__name__} → فایل خام", flush=True)
         src_path = clean if (os.path.exists(clean) and os.path.getsize(clean) > 2000) else raw
+        if kind == "video" and src_path == raw:
+            await wait.edit_text(
+                "❌ از این ویدیو صدایی درنیومد — یا صدا نداره یا فرمتش رو نتونستم بخونم.")
+            return
 
         async def _vstatus(txt):
             try:
@@ -11386,7 +11629,7 @@ async def handle_voice(update, ctx):
             src_path, vkey, on_status=_vstatus)
         if not query:
             await wait.edit_text(
-                "❌ آهنگی تشخیص داده نشد. ویس واضح‌تر و نزدیک‌تر به منبع صدا بفرست.")
+                "❌ آهنگی تشخیص داده نشد. فایل واضح‌تر و نزدیک‌تر به منبع صدا بفرست.")
             return
         _label = f"{artist} - {title}" if title else query
         await wait.edit_text(f"🎵 پیدا شد: {_label}\n🔍 در حال جستجو...")
@@ -11397,8 +11640,6 @@ async def handle_voice(update, ctx):
             artist=artist, title=title, verify_url=vkey,
         )
         if not confident:
-            # لیست کاندیدا نشون داده شد؛ اسنیپت ویس رو با کلید سشن نگه دار
-            # تا کلیک روی لیست هم قبل از ارسال وریفای بشه.
             try:
                 SESS.setdefault(chat_id, {})["url"] = vkey
             except Exception:
@@ -11417,80 +11658,76 @@ async def handle_voice(update, ctx):
                 pass
 
 
-async def handle_video(update, ctx):
-    """ویدیو/ویدیونوت/فایل ویدیویی → استخراج صدا → همون موتور تشخیص ویس/ریلز
-    (_identify_from_audio_file) → لیست آهنگ + دانلود با وریفای صدا قبل از
-    ارسال. (افزوده‌شده ۲۰۲۶-۱۲-۰۷ به دستور پرهام: قبلاً هیچ هندلری برای
-    ویدیو نبود و بات به ویدیو سکوت می‌کرد.)"""
-    _vuid = update.effective_user.id if update.effective_user else None
-    if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
-        return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
+async def _vf_separate(update, ctx, file_id, kind, name=""):
+    """دکمه‌ی «🎚 جدا کردن صدا از آهنگ» روی فایل ارسالی: صدای فایل گرفته
+    می‌شه (از ویدیو استخراج می‌شه)، استم‌ها جدا و با اسم و تگ درست
+    فرستاده می‌شن؛ اسم/خواننده اول از تگ‌های خود فایل، بعد از اسم فایل."""
     chat_id = update.effective_chat.id
-    msg = update.message
-    vid = msg.video or msg.video_note
-    if not vid and msg.document and (msg.document.mime_type or "").startswith("video/"):
-        vid = msg.document
-    if not vid:
-        return
-    wait = await msg.reply_text("🎬 در حال تشخیص آهنگ از ویدیو...")
+    status = await ctx.bot.send_message(
+        chat_id, "🎚 دارم صدا و موزیک رو از هم جدا می‌کنم… ⏳ (چند دقیقه طول می‌کشه)")
     _ts = int(datetime.now().timestamp())
     _dir = getattr(cfg, "DOWNLOAD_DIR", getattr(dl, "DOWNLOAD_DIR", "/tmp"))
-    raw = os.path.join(_dir, f"video_{chat_id}_{_ts}.src")
-    clean = os.path.join(_dir, f"video_{chat_id}_{_ts}.mp3")
-    vkey = f"video:{chat_id}:{_ts}"
+    raw = os.path.join(_dir, f"vfs_{chat_id}_{_ts}.src")
+    audio = os.path.join(_dir, f"vfs_{chat_id}_{_ts}.mp3")
+    cover_path = os.path.join(_dir, f"vfs_{chat_id}_{_ts}.jpg")
     try:
-        tg_file = await vid.get_file()
+        tg_file = await ctx.bot.get_file(file_id)
         await tg_file.download_to_drive(raw)
-        # استخراج صدا از ویدیو + همون تمیزکاری مسیر ویس
-        _af = ("highpass=f=60,lowpass=f=17000,"
-               "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.3,"
-               "loudnorm=I=-15:TP=-1.5:LRA=11")
+        # اسم و خواننده از تگ‌های خود فایل (اگه داشته باشه)
+        _title = _artist = ""
+        try:
+            from mutagen import File as _MF
+            _mf = _MF(raw)
+            _tags = getattr(_mf, "tags", None) if _mf else None
+            if _tags:
+                def _gv(k):
+                    try:
+                        v = _tags.get(k)
+                        return str(v[0]) if v else ""
+                    except Exception:
+                        return ""
+                _title = _gv("TIT2")
+                _artist = _gv("TPE1")
+        except Exception:
+            pass
+        if not _title:
+            _base = os.path.splitext(os.path.basename(name or ""))[0].strip()
+            _title = _base or "track"
+        # کاور خود فایل (اگه توش عکس داشته باشه)
+        cover_bytes = None
         try:
             _proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y", "-i", raw, "-vn", "-ac", "1", "-ar", "44100",
-                "-af", _af, "-b:a", "160k", clean,
+                "ffmpeg", "-y", "-i", raw, "-map", "0:v", "-frames:v", "1",
+                "-c", "copy", cover_path,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(_proc.communicate(), timeout=60)
+            if os.path.exists(cover_path) and os.path.getsize(cover_path) > 3000:
+                with open(cover_path, "rb") as f:
+                    cover_bytes = f.read()
+        except Exception:
+            cover_bytes = None
+        # صدای خام برای جداسازی (از ویدیو هم همین‌جا استخراج می‌شه)
+        try:
+            _proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-i", raw, "-vn", "-ac", "2", "-ar", "44100",
+                "-b:a", "192k", audio,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL)
             await asyncio.wait_for(_proc.communicate(), timeout=300)
         except Exception as e:
-            print(f"[video-id] استخراج صدا ناموفق: {type(e).__name__}", flush=True)
-        if not (os.path.exists(clean) and os.path.getsize(clean) > 2000):
-            await wait.edit_text(
-                "❌ از این ویدیو صدایی درنیومد — یا صدا نداره یا فرمتش رو نتونستم بخونم.")
+            print(f"[vf-sep] استخراج صدا ناموفق: {type(e).__name__}", flush=True)
+        if not (os.path.exists(audio) and os.path.getsize(audio) > 2000):
+            await status.edit_text("❌ از این فایل صدایی درنیومد 😕")
             return
-
-        async def _vstatus(txt):
-            try:
-                await wait.edit_text(txt)
-            except Exception:
-                pass
-
-        query, artist, title, source, confident = await _identify_from_audio_file(
-            clean, vkey, on_status=_vstatus)
-        if not query:
-            await wait.edit_text(
-                "❌ آهنگی توی این ویدیو تشخیص داده نشد. ویدیویی بفرست که آهنگش واضح‌تر شنیده بشه.")
-            return
-        _label = f"{artist} - {title}" if title else query
-        await wait.edit_text(f"🎵 پیدا شد: {_label}\n🔍 در حال جستجو...")
-        await search_and_send_music_options(
-            chat_id, ctx, query,
-            cb_prefix="ms", result_key="_music_results",
-            update=update, auto_pick=bool(confident),
-            artist=artist, title=title, verify_url=vkey,
-        )
-        if not confident:
-            try:
-                SESS.setdefault(chat_id, {})["url"] = vkey
-            except Exception:
-                pass
+        await _send_stems(ctx, chat_id, audio, _title, _artist, cover_bytes, status)
     except Exception as e:
         try:
-            await wait.edit_text(f"❌ خطا در تشخیص: {e}")
+            await status.edit_text(f"❌ خطا در جداسازی: {e}")
         except Exception:
             pass
     finally:
-        for _p in (raw, clean):
+        for _p in (raw, audio, cover_path):
             try:
                 if _p and os.path.exists(_p):
                     os.remove(_p)
