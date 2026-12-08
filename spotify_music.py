@@ -1372,6 +1372,28 @@ def _sm_ir_block_from(lines, start):
     return "\n".join(out)
 
 
+def _sm_ir_page_title_keys(body):
+    """مثل _ir_page_title_keys در bridge_bot: وقتی کوئری لاتینه، اسم فارسی
+    آهنگ رو از <title>/h1 خودِ صفحه می‌خونیم و از اون کلید می‌سازیم."""
+    import html as _html
+    for pat in (r"<title>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>"):
+        m = re.search(pat, body, re.S | re.I)
+        if not m:
+            continue
+        raw = re.sub(r"<[^>]+>", " ", _html.unescape(m.group(1)))
+        raw = re.sub(r"\s+", " ", raw).strip().replace("‌", "")
+        mm = re.search(r"آهنگ\s+(.+?)\s+از\s+[\u0600-\u06FF]+", raw)
+        song = mm.group(1).strip() if mm else " ".join(re.findall(r"[\u0600-\u06FF]+", raw))
+        words = [w for w in song.split() if re.search(r"[\u0600-\u06FF]", w)]
+        words = [w for w in words if w not in ("دانلود", "آهنگ", "متن", "ترانه", "پخش", "آنلاین",
+                                               "موزیک", "جدید", "ایرانی", "خارجی", "ویدئو", "از")]
+        if len(words) >= 2:
+            return [" ".join(words[:2]), " ".join(words[-2:])]
+        if words:
+            return [" ".join(words)]
+    return []
+
+
 def _sm_ir_extract(body, key):
     import html as _html
     txt = re.sub(r"<br\s*/?>", "\n", _sm_ir_clean(body), flags=re.I)
@@ -1492,15 +1514,24 @@ def _sm_ir_site_sync(queries, keys, must_have=(), use_proxy=False):
         if rp.status_code != 200:
             print(f"[lyrics] ir-site {url[:70]}: status {rp.status_code}", flush=True)
             continue
-        if must_have:
+        # کوئری لاتین → کلید فارسی از عنوانِ خودِ صفحه (فقط اگه صفحه
+        # واقعاً درباره‌ی همین آهنگه: یه کلمه‌ی لاتینِ عنوان توی متنش هست)
+        _pkeys = []
+        if not any(re.search(r"[\u0600-\u06FF]", k) for k in keys):
+            _lat = [w for w in re.split(r"\s+", (queries[0] if queries else "")) if w.isascii() and len(w) >= 4]
+            if any(w.lower() in rp.text.lower() for w in _lat):
+                _pkeys = _sm_ir_page_title_keys(rp.text)
+        _keys = _pkeys or keys
+        _must = must_have or ([_pkeys[-1]] if _pkeys else [])
+        if _must:
             try:
-                out = _sm_ir_extract_longest(rp.text, must_have)
+                out = _sm_ir_extract_longest(rp.text, _must)
             except Exception as e:
                 print(f"[lyrics] ir-site longest: {e}", flush=True)
                 out = None
             if out:
                 return out
-        for k in keys:
+        for k in _keys:
             try:
                 out = _sm_ir_extract(rp.text, k)
             except Exception as e:
@@ -1515,11 +1546,9 @@ def _sm_ir_site_sync(queries, keys, must_have=(), use_proxy=False):
 
 def _sm_ir_site_lyrics(title, artist):
     """ورودی لاین سایت‌های ایرانی برای دکمه‌ی «متن آهنگ» (get_lyrics).
-    فقط وقتی عنوان/خواننده فارسی دارن اجرا می‌شه — آهنگ لاتین رو
-    LRCLIB/ovh پوشش می‌دن و DDG بی‌فایده وقت می‌گیره."""
+    عنوان لاتین هم کار می‌کنه: DDG صفحه‌ی درست رو پیدا می‌کنه و کلیدِ
+    فارسی از <title> خودِ صفحه خونده می‌شه."""
     if not title:
-        return None
-    if not re.search(r"[\u0600-\u06FF]", f"{title} {artist or ''}"):
         return None
     words = [w for w in title.strip().split() if re.search(r"[\u0600-\u06FF]", w)]
     if len(words) >= 3:
