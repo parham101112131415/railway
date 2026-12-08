@@ -458,8 +458,8 @@ def _ir_page_title_keys(body):
     وگرنه صفحه‌های درست پیدا می‌شن ولی هیچ خطی با کلید لاتین مچ نمی‌شه
     (درس ۲۰۲۶-۱۲-۰۸: ۶ کاندیدای درست، ۰ استخراج)."""
     import html as _html
-    for pat in (r"<title>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>"):
-        m = re.search(pat, body, re.S | re.I)
+    for pat in (r"^Title:\s*([^\n]+)", r"<title>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>"):
+        m = re.search(pat, body, re.S | re.I | re.M)
         if not m:
             continue
         raw = re.sub(r"<[^>]+>", " ", _html.unescape(m.group(1)))
@@ -487,8 +487,9 @@ def _ir_extract(body, key):
     txt = re.sub(r"</(p|div|h\d|li|span)>", "\n", txt, flags=re.I)
     txt = re.sub(r"<[^>]+>", "", txt)
     lines = [ln.strip() for ln in _html.unescape(txt).splitlines() if ln.strip()]
+    _key_n = key.replace("‌", "")
     for i, ln in enumerate(lines):
-        if key not in ln or _IR_UI.search(ln):
+        if _key_n not in ln.replace("‌", "") or _IR_UI.search(ln):
             continue
         if not _ir_looks_like_verse(ln):
             continue
@@ -509,8 +510,9 @@ def _ir_extract_longest(body, must_have=()):
     txt = re.sub(r"<[^>]+>", "", txt)
     lines = [ln.strip() for ln in _html.unescape(txt).splitlines() if ln.strip()]
     joined = "\n".join(lines)
+    _joined_n = joined.replace("‌", "")
     for mh in must_have:
-        if mh and mh not in joined:
+        if mh and mh.replace("‌", "") not in _joined_n:
             return None
     anchor = None
     for i, ln in enumerate(lines):
@@ -597,6 +599,66 @@ async def _fetch_ir_site_lyrics_proxied(queries, keys, must_have=()):
     return out
 
 
+def _ir_jina_fetch(s, url, timeout=30):
+    """صفحه رو از r.jina.ai می‌گیره (متنِ مارک‌داون) — وقتی از Railway
+    مستقیم به سایت ایرانی نمی‌رسه (تایم‌اوت ۲۰ثانیه‌ای، ۲۰۲۶-۱۲-۰۸:
+    ۴ از ۵ کاندیدا از Railway تایم‌اوت خوردن ولی همون صفحه‌ها از
+    سرور Jina در چند ثانیه میان). فقط fallbackه؛ اگه نشد None."""
+    for _try in (1, 2):
+        try:
+            rp = s.get("https://r.jina.ai/" + url, timeout=timeout)
+            if rp.status_code == 200 and len(rp.text) > 500:
+                return rp.text
+            if rp.status_code == 429 and _try == 1:
+                import json as _js, time as _tm
+                try:
+                    _ra = float(_js.loads(rp.text).get("retryAfter") or 5)
+                except Exception:
+                    _ra = 5
+                print(f"[lyrics] ir-site jina rate-limited, retry in {_ra}s", flush=True)
+                _tm.sleep(min(_ra, 10))
+                continue
+            print(f"[lyrics] ir-site jina {url[:50]}: status {rp.status_code}", flush=True)
+        except Exception as e:
+            print(f"[lyrics] ir-site jina {url[:50]}: {e}", flush=True)
+        return None
+    return None
+
+
+def _ir_try_body(body, keys, must_have, queries, from_jina=False):
+    """استخراج متن از متنِ یک صفحه (مستقیم یا Jina). کوئری لاتین →
+    کلید فارسی از <title> خودِ صفحه (فقط اگه صفحه واقعاً درباره‌ی
+    همین آهنگه: برای صفحه‌ی مستقیم یه کلمه‌ی لاتینِ عنوان توی متنش
+    هست؛ برای Jina خودِ URL که از DDG اومده گواهِ ربطه، چون مارک‌داون
+    متا‌دیتای لاتین رو نداره)."""
+    if not body:
+        return None
+    _pkeys = []
+    if not any(re.search(r"[\u0600-\u06FF]", k) for k in keys):
+        _lat = [w for w in re.split(r"\s+", (queries[0] if queries else "")) if w.isascii() and len(w) >= 4]
+        if from_jina or any(w.lower() in body.lower() for w in _lat):
+            _pkeys = _ir_page_title_keys(body)
+    _keys = _pkeys or keys
+    _must = must_have or ([_pkeys[-1]] if _pkeys else [])
+    if _must:
+        try:
+            out = _ir_extract_longest(body, _must)
+        except Exception as e:
+            print(f"[lyrics] ir-site longest: {e}", flush=True)
+            out = None
+        if out:
+            return out
+    for k in _keys:
+        try:
+            out = _ir_extract(body, k)
+        except Exception as e:
+            print(f"[lyrics] ir-site extract({k}): {e}", flush=True)
+            continue
+        if out:
+            return out
+    return None
+
+
 def _ir_site_sync(queries, keys, must_have=(), use_proxy=False):
     """جستجو+دریافتِ هم‌زمان (تو thread) — curl_cffi چون DDG فینگرپرینت aiohttp رو چلنج می‌کنه.
     مسیر اول همیشه مستقیمه (روی ریلوی DDG مستقیم جواب می‌ده)؛ اگه چیزی پیدا نشد
@@ -663,38 +725,36 @@ def _ir_site_sync(queries, keys, must_have=(), use_proxy=False):
         candidates.sort(key=lambda u: next((i for i, d in enumerate(prefer) if d in u), 99))
     except Exception:
         pass
-    for url in candidates[:5]:
+    # دانلود کاندیداها موازی (هر کدوم ۴۵ ثانیه) — ترتیبی یعنی ۵×۲۰=۱۰۰ثانیه
+    # انتظار بیهوده؛ موازی یعنی بدترین حالت ~۴۵ثانیه. بعد برای هر کاندیدا:
+    # اول استخراج از صفحه‌ی مستقیم، اگه نشد Jina.
+    from concurrent.futures import ThreadPoolExecutor as _TPE
+
+    def _get(u):
         try:
-            rp = s.get(url, timeout=20)
+            r = s.get(u, timeout=45)
+            return (u, r.status_code, r.text if r.status_code == 200 else "")
         except Exception as e:
-            print(f"[lyrics] ir-site {url[:70]}: {e}", flush=True)
-            continue
-        if rp.status_code != 200:
-            print(f"[lyrics] ir-site {url[:70]}: status {rp.status_code}", flush=True)
-            continue
-        # کوئری لاتین → کلید فارسی از عنوانِ خودِ صفحه (فقط اگه صفحه
-        # واقعاً درباره‌ی همین آهنگه: یه کلمه‌ی لاتینِ عنوان توی متنش هست)
-        _pkeys = []
-        if not any(re.search(r"[\u0600-\u06FF]", k) for k in keys):
-            _lat = [w for w in re.split(r"\s+", (queries[0] if queries else "")) if w.isascii() and len(w) >= 4]
-            if any(w.lower() in rp.text.lower() for w in _lat):
-                _pkeys = _ir_page_title_keys(rp.text)
-        _keys = _pkeys or keys
-        _must = must_have or ([_pkeys[-1]] if _pkeys else [])
-        if _must:
-            try:
-                out = _ir_extract_longest(rp.text, _must)
-            except Exception as e:
-                print(f"[lyrics] ir-site longest: {e}", flush=True)
-                out = None
-            if out:
-                return out
-        for k in _keys:
-            try:
-                out = _ir_extract(rp.text, k)
-            except Exception as e:
-                print(f"[lyrics] ir-site extract({k}): {e}", flush=True)
-                continue
+            print(f"[lyrics] ir-site {u[:70]}: {e}", flush=True)
+            return (u, 0, "")
+
+    _pages = {}
+    try:
+        with _TPE(max_workers=5) as _ex:
+            for _u, _st, _tx in _ex.map(_get, candidates[:5]):
+                _pages[_u] = (_st, _tx)
+    except Exception as e:
+        print(f"[lyrics] ir-site parallel: {e}", flush=True)
+    for url in candidates[:5]:
+        _st, _body = _pages.get(url, (0, ""))
+        if _st and _st != 200:
+            print(f"[lyrics] ir-site {url[:70]}: status {_st}", flush=True)
+        out = _ir_try_body(_body, keys, must_have, queries) if _body else None
+        if out:
+            return out
+        _jt = _ir_jina_fetch(s, url)
+        if _jt:
+            out = _ir_try_body(_jt, keys, must_have, queries, from_jina=True)
             if out:
                 return out
         print(f"[lyrics] ir-site {url[:70]}: no lyrics extracted", flush=True)
