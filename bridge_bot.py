@@ -4990,6 +4990,8 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                 )
                 job["auto_picked"] = True
                 job["verify_ref"] = _vref
+                # زنجیره‌ی خودکار: رد شدنِ هر آپلود پیام «رد شد» نفرسته
+                job["quiet_mismatch"] = True
                 if thumb_url:
                     job["tag_cover_url"] = thumb_url
                 if genesis_url:
@@ -5032,6 +5034,7 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                                 artist=artist, title=title, prefetch_lyrics=False)
                             job2["auto_picked"] = True
                             job2["verify_ref"] = job.get("verify_ref")
+                            job2["quiet_mismatch"] = True
                             if genesis_url:
                                 _attach_genesis_retry(job2, genesis_url)
                             result = await run_single_job(update, ctx, job2, quiet_fail=True)
@@ -5043,7 +5046,31 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     if result and result != "__cancelled__":
                         await send_spotify_link_if_available(chat_id, ctx, search_query)
                     elif result != "__cancelled__":
-                        if _saw_mismatch:
+                        # فال‌بک خودکار جنسیس (دستور پرهام ۲۰۲۶-۱۲-۰۹):
+                        # بات با موتورهای خودش به آهنگِ وریفای‌شده نرسید
+                        # (اسم اشتباه، یا همه‌ی آپلودها با صدای منبع
+                        # نخوردن) → خودکار لینک ریلز می‌ره به جنسیس و
+                        # هرچی جنسیس آورد همون فرستاده می‌شه. فقط اگه
+                        # جنسیس هم نتونست، پیام صادقانه‌ی زیر می‌ره.
+                        _g_sent = False
+                        if genesis_url:
+                            try:
+                                await msg.edit_text("🎵 با موتورهای خودم به آهنگِ درست نرسیدم — خودکار میدمش به جنسیس...")
+                            except Exception:
+                                pass
+                            _gfid = await _harvest_reel_link_from_genesis(genesis_url)
+                            if _gfid:
+                                try:
+                                    await msg.delete()
+                                except Exception:
+                                    pass
+                                await _send_genesis_reel_song(
+                                    ctx, chat_id,
+                                    f"reel:{_reel_shortcode(genesis_url)}", _gfid)
+                                _g_sent = True
+                        if _g_sent:
+                            pass
+                        elif _saw_mismatch:
                             # فایل‌ها دانلود شدن ولی صداشون با صدای منبع
                             # نخوند — عمداً نفرستادیم تا آهنگ اشتباه دستت
                             # نرسه. (دستور پرهام ۲۰۲۶-۱۲-۰۷: لیست و
@@ -8117,11 +8144,27 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
             )
             return False
 
-        # فال‌بک خودکار جنسیس حذف شد (۲۰۲۶-۱۲-۰۳، دستور پرهام: «خودش باید
-        # پیدا کنه — بده به جنسیس به چه درد من می‌خوره»). بات فقط با
-        # موتورهای خودش (AudD / Shazam / ACR / کاور ملودی) شناسایی می‌کنه؛
-        # مسیر دستی جنسیس (دکمهٔ «❌ این نیست؟ از جنسیس بیار») سر جاشه و
-        # فقط وقتی خود کاربر بزندش اجرا می‌شه.
+        # فال‌بک خودکار جنسیس (دستور پرهام ۲۰۲۶-۱۲-۰۹): موتورهای خود بات
+        # هیچ اسمی ندادن → لینک ریلز خودکار می‌ره به جنسیس؛ فقط اگه جنسیس
+        # هم نتونست، پیام صادقانه‌ی زیر می‌ره. (فال‌بک ۲۰۲۶-۱۲-۰۳ حذف شده
+        # بود؛ با دستور امروز برگشت.) دکمه‌ی دستی جنسیس هم سر جاشه.
+
+        _gw = None
+        try:
+            _gw = await ctx.bot.send_message(
+                chat_id, "⏳ خودم نتونستم تشخیص بدم — خودکار میدمش به جنسیس...")
+        except Exception:
+            pass
+        _gfid = await _harvest_reel_link_from_genesis(url)
+        if _gw is not None:
+            try:
+                await _gw.delete()
+            except Exception:
+                pass
+        if _gfid:
+            await _send_genesis_reel_song(
+                ctx, chat_id, f"reel:{_reel_shortcode(url)}", _gfid)
+            return True
 
         SESS.setdefault(chat_id, {})["awaiting_song_query"] = "igms"
         await ctx.bot.send_message(
@@ -9535,7 +9578,14 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
                 except Exception:
                     pass
                 try:
-                    await prog_msg.edit_text("🤔 صدای این فایل با صدای منبع نمی‌خونه — رد شد.")
+                    if job.get("quiet_mismatch"):
+                        # زنجیره‌ی خودکار کاندیداها: پیام «رد شد» برای هر
+                        # آپلود نفرست — صدا زننده خودش بی‌صدا می‌ره بعدی
+                        # (و تهش جنسیس). پرهام ۲۰۲۶-۱۲-۰۹: این اسپم رو
+                        # هیچ‌وقت نخواسته بود.
+                        await prog_msg.delete()
+                    else:
+                        await prog_msg.edit_text("🤔 صدای این فایل با صدای منبع نمی‌خونه — رد شد.")
                 except Exception:
                     pass
                 return "__mismatch__"
@@ -10848,9 +10898,10 @@ async def button(update, ctx):
             await process_next_in_batch(update, ctx)
             return
 
-        # قبلاً اینجا لینک اول می‌رفت جنسیس و پرسش ثانیه رد می‌شد — به دستور
-        # پرهام (۲۰۲۶-۱۱-۱۵) حذف شد: بات خودش می‌گرده؛ جنسیس فقط با دکمه‌ی
-        # «این نیست؟ از جنسیس بیار» زیر آهنگِ فرستاده‌شده صدا زده می‌شه.
+        # جنسیس اولِ کار صدا زده نمی‌شه (دستور پرهام ۲۰۲۶-۱۱-۱۵): بات اول
+        # خودش می‌گرده؛ فال‌بک خودکار جنسیس فقط وقتیه که بات با موتورهای
+        # خودش به آهنگِ وریفای‌شده نرسه (دستور پرهام ۲۰۲۶-۱۲-۰۹) — به‌علاوه‌ی
+        # دکمه‌ی دستی «این نیست؟ از جنسیس بیار» زیر آهنگِ فرستاده‌شده.
 
         # تک‌لینک: یه پیام میاد — یا عدد ثانیه رو می‌نویسه یا دکمه‌ی از اول رو می‌زنه
         # (اگه با خود لینک ثانیه گفته باشه، دیگه نمی‌پرسیم)
