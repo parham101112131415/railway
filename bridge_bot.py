@@ -4739,7 +4739,7 @@ async def search_song_from_lyrics_text(chat_id, ctx, text, cb_prefix, result_key
     )
 
 
-async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, result_key, update=None, auto_pick=False, artist=None, title=None, extra_queries=None, count=5, silent_not_found=False, genesis_url=None, verify_url=None, id_source=None):
+async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, result_key, update=None, auto_pick=False, artist=None, title=None, extra_queries=None, count=5, silent_not_found=False, genesis_url=None, verify_url=None):
     """
     جستجوی یوتیوب برای یک عبارت مشخص.
     auto_pick=True: چون آهنگ خودمون (از متادیتا یا AudD) تشخیص داده شده، به‌جای نمایش
@@ -4992,13 +4992,6 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                 job["verify_ref"] = _vref
                 # زنجیره‌ی خودکار: رد شدنِ هر آپلود پیام «رد شد» نفرسته
                 job["quiet_mismatch"] = True
-                # گارد آهنگ اشتباه (پرهام ۲۰۲۶-۱۲-۰۹، ریل فدایی «آبی قرمز»):
-                # اسم فقط از ACR اومده بود (AudD ضعیف) و کاندیدای اشتباه با
-                # sim=0.904 از آستانه‌ی 0.90 رد شد — اسنیپتِ وکالِ بدون بیت
-                # کروما رو گول می‌زنه. برای اسم‌های ACR-محور، ارسال خودکار
-                # فقط با sim ≥ 0.95؛ کمتر از اون → کاندیدای بعد، تهش جنسیس.
-                if id_source in ("acrcloud", "acr_cover"):
-                    job["verify_threshold"] = 0.95
                 if thumb_url:
                     job["tag_cover_url"] = thumb_url
                 if genesis_url:
@@ -5042,8 +5035,6 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                             job2["auto_picked"] = True
                             job2["verify_ref"] = job.get("verify_ref")
                             job2["quiet_mismatch"] = True
-                            if id_source in ("acrcloud", "acr_cover"):
-                                job2["verify_threshold"] = 0.95
                             if genesis_url:
                                 _attach_genesis_retry(job2, genesis_url)
                             result = await run_single_job(update, ctx, job2, quiet_fail=True)
@@ -8134,7 +8125,6 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
                 artist=audd_artist, title=audd_title,
                 genesis_url=url,
                 verify_url=url,
-                id_source=src,
             )
             return True
 
@@ -9577,12 +9567,11 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
         # از یه اهنگ نفرسته»). برخلاف نسخه‌ی قبل از برگشت، صدا زننده
         # دیگه لیست «کدومو می‌خوای» نشون نمی‌ده — پیام صادقانه می‌ده.
         if job.get("verify_ref") and job.get("is_audio"):
-            _vt = float(job.get("verify_threshold") or _VERIFY_SIM_THRESHOLD)
             _sim = await asyncio.to_thread(
                 _chroma_best_sim, job["verify_ref"], path)
-            print(f"[verify] sim={_sim:.3f} threshold={_vt} path={path}", flush=True)
-            if _sim < _vt:
-                print(f"[verify] mismatch sim={_sim:.3f} < {_vt} → skip send", flush=True)
+            print(f"[verify] sim={_sim:.3f} threshold={_VERIFY_SIM_THRESHOLD} path={path}", flush=True)
+            if _sim < _VERIFY_SIM_THRESHOLD:
+                print(f"[verify] mismatch sim={_sim:.3f} < {_VERIFY_SIM_THRESHOLD} → skip send", flush=True)
                 try:
                     if path and os.path.exists(path):
                         os.remove(path)
