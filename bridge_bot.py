@@ -5010,39 +5010,11 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     if result == "__mismatch__":
                         _saw_mismatch = True
                         result = None
-                    if not result and result != "__cancelled__":
-                        # آپلود اول دانلود نشد — آپلودهای جایگزین رو امتحان کن
-                        for ci, cand in enumerate(candidates[1:], start=2):
-                            cand_url = cand.get("url") or cand.get("webpage_url") or cand.get("id")
-                            if cand_url and "http" not in str(cand_url):
-                                cand_url = f"https://www.youtube.com/watch?v={cand_url}"
-                            if not cand_url:
-                                continue
-                            print(f"[music] آپلود جایگزین: {cand.get('title')!r}", flush=True)
-                            try:
-                                await msg.edit_text(f"🎵 {cand.get('title') or t}\n⬇️ در حال دانلود (تلاش {ci} از {len(candidates)})...")
-                            except Exception:
-                                pass
-                            # تگ‌ها رو از خودِ کاندیدا بساز، نه از آپلودِ اولی:
-                            # dict(job) اسم/کاور/دکمه‌ی متنِ آهنگِ اشتباه رو نگه
-                            # می‌داشت و آهنگِ درست با اسمِ غلط می‌رفت (درس
-                            # ۲۰۲۶-۱۲-۰۸: «ز یاد من نمی‌رود» با اسم «Farhad
-                            # Darya – دریا تو بارانی» فرستاده شد، با این‌که
-                            # فایلِ درست بود). وریفای هم از جابِ اولی می‌مونه.
-                            job2 = await make_song_download_job(
-                                cand if isinstance(cand, dict) else {"url": cand_url, "title": cand.get("title") or t},
-                                artist=artist, title=title, prefetch_lyrics=False)
-                            job2["auto_picked"] = True
-                            job2["verify_ref"] = job.get("verify_ref")
-                            job2["quiet_mismatch"] = True
-                            if genesis_url:
-                                _attach_genesis_retry(job2, genesis_url)
-                            result = await run_single_job(update, ctx, job2, quiet_fail=True)
-                            if result == "__mismatch__":
-                                _saw_mismatch = True
-                                result = None
-                            if result or result == "__cancelled__":
-                                break
+                    # دستور پرهام ۲۰۲۶-۱۲-۰۹: چرخه‌ی «آپلود جایگزین» کلاً
+                    # حذف شد — اون هیچ‌وقت همچین چیزی نخواسته بود («من اینی
+                    # که ۴ بار تلاش میکنه رو نگفتم و نمیخوام»). فقط یه تلاش:
+                    # آپلود اول یا وریفای می‌شه و می‌ره، یا مستقیم فال‌بک
+                    # جنسیسِ پایین اجرا می‌شه.
                     if result and result != "__cancelled__":
                         await send_spotify_link_if_available(chat_id, ctx, search_query)
                     elif result != "__cancelled__":
@@ -5078,7 +5050,7 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                             await msg.edit_text(
                                 "🤔 یه آهنگ با این اسم پیدا کردم، ولی وقتی صداش رو با صدای ریلز/ویدیو مقایسه کردم بهش نخورد — واسه همین نفرستادمش که آهنگ اشتباهی دستت نرسه.")
                         else:
-                            await msg.edit_text("❌ دانلود ناموفق بود — چند آپلود مختلف این آهنگ امتحان شد ولی یوتیوب هیچ‌کدوم رو از این سرور نمی‌ده.")
+                            await msg.edit_text("❌ دانلود ناموفق بود — یوتیوب این آهنگ رو از این سرور نمی‌ده.")
             return
 
         kb = []
