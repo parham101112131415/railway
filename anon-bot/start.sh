@@ -10,6 +10,29 @@ export DL_WORKER_SOCK="${DL_WORKER_SOCK:-/tmp/dl-worker.sock}"
 export DL_OUT_DIR="${DL_OUT_DIR:-/tmp/dl-out}"
 mkdir -p "$DATA_DIR" "$DL_OUT_DIR" "$DATA_DIR/argos/packages" "$DATA_DIR/xdg"
 
+# DB seed migration: if DB_SEED_URL / PERSIST_SEED_URL are set and the
+# target file does not exist yet, download base64 text and decode into
+# place before starting bot/api. Existing files are never overwritten.
+# Download/decode failure logs loudly but boot continues.
+seed_file() {
+  url="$1"; dest="$2"; label="$3"
+  if [ -n "$url" ] && [ ! -f "$dest" ]; then
+    echo "[seed] $label missing, downloading seed..."
+    tmp="$(mktemp)"
+    if python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$tmp" \
+       && base64 -d "$tmp" > "$dest.tmp" && [ -s "$dest.tmp" ]; then
+      mv "$dest.tmp" "$dest"
+      echo "[seed] $label seeded ($(stat -c%s "$dest") bytes)"
+    else
+      echo "[seed] ERROR: $label seed download/decode FAILED, continuing boot without it" >&2
+      rm -f "$dest.tmp"
+    fi
+    rm -f "$tmp"
+  fi
+}
+seed_file "${DB_SEED_URL:-}" "$DATA_DIR/bot.db" "bot.db"
+seed_file "${PERSIST_SEED_URL:-}" "$DATA_DIR/bot_persistence.pickle" "bot_persistence.pickle"
+
 # Argos models (~3.4 GB) download into the volume in the background;
 # translator falls back to LLM/MyMemory until they land.
 if [ "${SKIP_ARGOS:-0}" != "1" ]; then
