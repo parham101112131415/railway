@@ -429,65 +429,69 @@ def tag_mp3(path, info, cover_bytes=None):
     audio.save()
 
 
-_SEP_MODEL = "UVR-MDX-NET-Inst_HQ_4.onnx"
-_SEP_CHUNK_SECONDS = 20  # پردازش تکه‌تکه: فایل‌های بلند تکه‌تکه جدا می‌شن
-_ORT_PATCHED = False
-
-
-def _patch_ort_lowmem():
-    """کم‌رم کردن ONNX Runtime برای جداسازی (دستور پرهام ۲۰۲۶-۱۲-۰۷):
-    آرنای حافظه‌ی CPU در حالت پیش‌فرض با هر forward حدود ۱ گیگ رشد
-    می‌کنه و هرگز پس نمی‌ده — اندازه‌گیری محلی: پیک ۲٫۶ گیگ برای
-    یک فایل ۱ ثانیه‌ای هم! با arena خاموش پیک روی ~۱٫۲۵ گیگ قفل
-    می‌شه. فقط SessionOptionsای که MDXSeparator می‌سازه رو عوض
-    می‌کنیم، نه چیز دیگه‌ای."""
-    global _ORT_PATCHED
-    if _ORT_PATCHED:
-        return
-    try:
-        import onnxruntime as _ort
-        _OrigSO = _ort.SessionOptions
-
-        class _LowMemSessionOptions(_OrigSO):
-            def __init__(self, *a, **k):
-                super().__init__(*a, **k)
-                self.enable_cpu_mem_arena = False
-
-        _ort.SessionOptions = _LowMemSessionOptions
-        _ORT_PATCHED = True
-    except Exception:
-        pass
+_SEP_MODEL = "htdemucs.yaml"
+_SEP_CHUNK_SECONDS = 5  # پردازش تکه‌تکه‌ی ۵ ثانیه‌ای: سقف رم پایین می‌مونه
 
 
 def separate_stems_sync(src_path, out_dir):
-    """جداسازی صدای خواننده از موزیک پس‌زمینه با audio-separator
-    (مدل MDX-Net روی ONNX — سبک و بدون نیاز به دانلودِ دوباره: مدل روی
-    والیوم دائمی نگه داشته می‌شه). برمی‌گردونه (vocals_path, inst_path)؛
-    هرکدوم پیدا نشه None. (دستور پرهام ۲۰۲۶-۱۲-۰۷)
-    کم‌رم: chunk_duration=20 + آرنای ORT خاموش — پیک رم از ~۲٫۶ گیگ
-    به ~۱٫۲۵ گیگ می‌رسه (اندازه‌گیری محلی ۲۰۲۶-۱۲-۰۷)."""
+    """جداسازی صدای خواننده از موزیک پس‌زمینه با Demucs htdemucs
+    (از طریق audio-separator؛ مدل روی والیوم دائمی نگه داشته می‌شه).
+    برمی‌گردونه (vocals_path, inst_path)؛ هرکدوم پیدا نشه None.
+    (دستور پرهام ۲۰۲۶-۱۲-۰۷؛ تعویض موتور ۲۰۲۶-۱۲-۱۱)
+    چرا Demucs: مدل قبلی MDX-Net/ONNX روی ریلوی وسط جداسازی کانتینر
+    رو می‌کشت (ری‌استارت بی‌صدا ~۱۶ ثانیه بعد از شروع، بدون خطای
+    پایتون) — پیک رمش حتی با آرنای ORT خاموش ~۱٫۶۸ گیگ بود.
+    اندازه‌گیری محلی روی کلیپ ۶۰ ثانیه‌ای (۲۰۲۶-۱۲-۱۱):
+    htdemucs با chunk=5 + segment=2 + shifts=1 پیک ~۷۴۷ مگ و
+    ~۱۱۹ ثانیه؛ کیفیت وکال با segment پیش‌فرض هم‌خوانی ۰٫۹۷۴ داره.
+    htdemucs چهار استم می‌ده (drums/bass/other/vocals)؛ سه‌تای اول
+    با ffmpeg جمع می‌شن و می‌شن «فقط موزیک»."""
     import gc
-    _patch_ort_lowmem()
+    try:
+        import torch
+        torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+    except Exception:
+        pass
     from audio_separator.separator import Separator
     model_dir = os.path.join(DATA_DIR, "sep_models")
     os.makedirs(model_dir, exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
     sep = Separator(output_dir=out_dir, output_format="MP3",
                     model_file_dir=model_dir,
-                    chunk_duration=_SEP_CHUNK_SECONDS)
+                    chunk_duration=_SEP_CHUNK_SECONDS,
+                    demucs_params={"segment_size": 2, "shifts": 1,
+                                   "overlap": 0.25,
+                                   "segments_enabled": True})
     sep.load_model(model_filename=_SEP_MODEL)
     try:
         outs = sep.separate(src_path)
     finally:
         gc.collect()
-    voc = inst = None
+    parts = {}
     for o in outs or []:
         p = o if os.path.isabs(o) else os.path.join(out_dir, o)
         low = os.path.basename(p).lower()
-        if "vocal" in low:
-            voc = p
-        elif "instrument" in low or "inst" in low:
-            inst = p
+        for k in ("vocals", "drums", "bass", "other"):
+            if k in low and os.path.exists(p):
+                parts[k] = p
+    voc = parts.get("vocals")
+    inst = None
+    inst_parts = [parts[k] for k in ("drums", "bass", "other") if k in parts]
+    if inst_parts:
+        base = os.path.splitext(os.path.basename(src_path))[0]
+        inst = os.path.join(out_dir, f"{base}_(Instrumental).mp3")
+        cmd = [FF, "-y", "-v", "error"]
+        for p in inst_parts:
+            cmd += ["-i", p]
+        if len(inst_parts) > 1:
+            cmd += ["-filter_complex",
+                    f"amix=inputs={len(inst_parts)}:normalize=0"]
+        cmd += ["-codec:a", "libmp3lame", "-b:a", "192k", inst]
+        r = subprocess.run(cmd, capture_output=True, timeout=600)
+        if r.returncode != 0 or not os.path.exists(inst):
+            log.warning("instrumental mix failed: %s",
+                        (r.stderr or b"")[-200:])
+            inst = None
     return voc, inst
 
 
