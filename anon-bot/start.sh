@@ -8,7 +8,26 @@ export DATA_DIR="${DATA_DIR:-/data}"
 export NOIR_DB_PATH="${NOIR_DB_PATH:-$DATA_DIR/bot.db}"
 export DL_WORKER_SOCK="${DL_WORKER_SOCK:-/tmp/dl-worker.sock}"
 export DL_OUT_DIR="${DL_OUT_DIR:-/tmp/dl-out}"
-mkdir -p "$DATA_DIR" "$DL_OUT_DIR" "$DATA_DIR/argos/packages" "$DATA_DIR/xdg"
+mkdir -p "$DATA_DIR" "$DL_OUT_DIR" "$DATA_DIR/xdg"
+
+# Self-heal a volume filled by an earlier oversized/partial Argos
+# bootstrap (500 MB trial volume): if $DATA_DIR/argos exists but its
+# marker is missing or does not match the desired pairs, delete the
+# whole argos dir to reclaim space before anything else writes.
+# bot.db / bot_persistence.pickle / .bot_token are never touched.
+# Stale *.tmp files in DATA_DIR (interrupted seed writes) go too.
+ARGOS_PAIRS="${ARGOS_PAIRS:-fa_en,en_fa}"
+export ARGOS_PAIRS
+desired_pairs="$(printf '%s' "$ARGOS_PAIRS" | tr ',' '\n' | sed 's/ //g' | sort | paste -sd, -)"
+if [ -d "$DATA_DIR/argos" ]; then
+  marker="$(cat "$DATA_DIR/argos/.pairs" 2>/dev/null || true)"
+  if [ "$marker" != "$desired_pairs" ]; then
+    echo "[argos] marker '${marker:-<missing>}' != desired '$desired_pairs'; wiping $DATA_DIR/argos to reclaim space"
+    rm -rf "$DATA_DIR/argos"
+  fi
+fi
+rm -f "$DATA_DIR"/*.tmp
+mkdir -p "$DATA_DIR/argos/packages"
 
 # DB seed migration: if DB_SEED_URL / PERSIST_SEED_URL are set and the
 # target file does not exist yet, download base64 text and decode into
@@ -62,8 +81,10 @@ if [ -z "${BOT_TOKEN:-}" ]; then
   fi
 fi
 
-# Argos models (~3.4 GB) download into the volume in the background;
-# translator falls back to LLM/MyMemory until they land.
+# Argos fa<->en pair only by default (~262 MB; ARGOS_PAIRS overrides)
+# downloads into the volume in the background; other languages and the
+# pre-download window use the LLM/MyMemory fallback. Bootstrap checks
+# free space first and never crashes the app.
 if [ "${SKIP_ARGOS:-0}" != "1" ]; then
   python -u argos_bootstrap.py &
 fi
