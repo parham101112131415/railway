@@ -14,7 +14,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY anon_bot.py noir_core.py noir_api.py dl_worker.py argos_bootstrap.py start.sh ./
+COPY anon_bot.py noir_core.py noir_api.py noir_catalog.py noir_extra.py noir_rooms.py dl_worker.py argos_bootstrap.py start.sh ./
 COPY web ./web
 RUN chmod +x start.sh
 

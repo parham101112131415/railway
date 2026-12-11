@@ -153,6 +153,7 @@ function avatarSVG(i, size) {
   return `<svg viewBox="0 0 100 100" ${size ? `width="${size}" height="${size}"` : ''} aria-hidden="true"><defs><radialGradient id="ag${i}" cx=".3" cy=".15" r="1.1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#120e1e"/></radialGradient></defs><rect width="100" height="100" fill="url(#ag${i})"/>${shoulders}${body}</svg>`;
 }
 function avatar(i, eq = {}, cls = '') {
+  if (window.NOIRX && window.NOIRX.avatarHTML && (eq.profile || eq.pet)) return window.NOIRX.avatarHTML(eq, cls === 'lg' ? 76 : cls === 'sm' ? 36 : 56, i, cls);
   return `<div class="av ${cls} ${eq.frame ? 'frame-' + eq.frame : ''}">${avatarSVG(i)}</div>`;
 }
 const nameCls = eq => (eq && eq.name ? 'name-' + eq.name : '');
@@ -277,6 +278,7 @@ function homePage() {
     <button class="pick" style="--c:${g.accent}" data-act="open-game" data-id="${gid}"><span class="art">${g.icon}</span>
       <span class="grow"><b style="font-size:17px;display:block">${g.name}</b><span class="small muted">${g.desc}</span></span></button>` : ''}
 
+    ${window.NOIRX && window.NOIRX.state ? window.NOIRX.homeHTML() : ''}
     <div class="head"><h2>همه‌ی بازی‌ها</h2><span class="small muted">${fa(ORDER.filter(id => GAMES[id]).length)} بازی</span></div>
     ${gamesGrid()}
   </section>`;
@@ -288,7 +290,7 @@ function arcadePage() {
     `<button data-act="seg" data-v="${k}" aria-pressed="${S.arcadeTab === k}">${t}</button>`).join('')}</div>`;
   let body;
   if (S.arcadeTab === 'games') {
-    body = `<div style="margin-top:14px">${gamesGrid()}</div>`;
+    body = `<div style="margin-top:14px">${gamesGrid()}</div>` + (window.NOIRG ? window.NOIRG.arcadeHTML() : '');
   } else {
     const chips = [['xp', 'امتیاز کل'], ...ORDER.filter(id => GAMES[id]).map(id => [id, GAMES[id].name])];
     body = `<div class="chips" style="margin:14px 0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px">${chips.map(([k, t]) =>
@@ -351,6 +353,7 @@ function itemPreview(id, me) {
 }
 
 function storePage() {
+  if (window.NOIRX && window.NOIRX.state) return window.NOIRX.shopHTML();
   const me = S.me;
   const sections = Object.keys(CAT_TITLE).map(cat => {
     const ids = Object.keys(S.cfg.items).filter(i => S.cfg.items[i].cat === cat);
@@ -378,7 +381,7 @@ function profilePage() {
     return `<div class="kv"><span>${GAMES[id].name}</span><span class="row" style="gap:10px">${stars(b ? b.stars : 0)}<b class="num" style="min-width:46px;text-align:left">${b ? fa(b.best) : '–'}</b></span></div>`;
   }).join('');
   const toggle = (k, t) => `<div class="kv"><span>${t}</span><button class="switch" role="switch" aria-checked="${S[k]}" aria-label="${t}" data-act="toggle" data-k="${k}"></button></div>`;
-  const ownerCard = me.is_owner ? `<button class="pick" style="--c:#ffb648;margin-top:12px" data-act="admin-open"><span class="grow"><b style="font-size:16px;display:block">پنل مالک</b><span class="small muted">سکه و امتیاز بده یا کم کن</span></span></button>` : '';
+  const ownerCard = (me.is_owner || (window.NOIRX && window.NOIRX.state && window.NOIRX.state.role !== 'user')) ? `<button class="pick" style="--c:#ffb648;margin-top:12px" data-act="admin-open"><span class="grow"><b style="font-size:16px;display:block">پنل مالک</b><span class="small muted">سکه و امتیاز بده یا کم کن</span></span></button>` : '';
   return `<section>
     <div class="card ${eq.glow ? 'glow-' + eq.glow : ''}" style="margin-top:4px"><div class="row">${avatar(me.avatar_id, eq, 'lg')}
       <div class="grow"><h1 class="${nameCls(eq)}" style="font-size:21px">${esc(me.display_name)}</h1>
@@ -399,6 +402,7 @@ function profilePage() {
       <div class="small muted" style="margin-bottom:8px">آواتار</div>
       <div class="avatars">${AV.map((_, i) => `<button data-act="avatar" data-i="${i}" aria-pressed="${me.avatar_id === i}" aria-label="آواتار ${fa(i + 1)}" ${demo ? 'disabled' : ''}>${avatarSVG(i)}</button>`).join('')}</div></div>
 
+    ${window.NOIRX && window.NOIRX.state ? window.NOIRX.profileHTML() : ''}
     <div class="head"><h2>تنظیمات</h2></div>
     <div class="card">${toggle('sound', 'صدای بازی‌ها')}${toggle('haptics', 'لرزش')}</div></section>`;
 }
@@ -437,7 +441,8 @@ function adminPage() {
     <div class="head"><h2>کاربران</h2></div>
     <div class="card"><input id="adm-q" class="input" placeholder="جست‌وجوی اسم، یوزرنیم یا آیدی" autocomplete="off" style="margin-bottom:6px">
       <div id="adm-users">${adminUsersHTML()}</div></div>
-    <div class="head"><h2>آخرین ارسال‌ها</h2></div><div class="card" id="adm-log">${adminLogHTML()}</div></section>`;
+    <div class="head"><h2>آخرین ارسال‌ها</h2></div><div class="card" id="adm-log">${adminLogHTML()}</div>
+    ${window.NOIRX && window.NOIRX.state ? window.NOIRX.adminHTML() : ''}</section>`;
 }
 async function adminLoad(q = '') {
   try {
@@ -674,6 +679,8 @@ document.addEventListener('click', async e => {
   if (!el) return;
   const a = el.dataset.act, d = el.dataset;
   haptic('select');
+  if (a.startsWith('x-') && window.NOIRX && await window.NOIRX.handle(a, d, el)) return;
+  if (a.startsWith('g-') && window.NOIRG && await window.NOIRG.handle(a, d, el)) return;
   switch (a) {
     case 'tab': S.page = d.id; go(d.id); break;
     case 'seg': S.arcadeTab = d.v; render(); if (d.v === 'ranks') loadBoard(S.board); break;
@@ -717,7 +724,15 @@ document.addEventListener('click', async e => {
 });
 
 let admTimer;
-document.addEventListener('input', e => { if (e.target.id === 'adm-q') { clearTimeout(admTimer); admTimer = setTimeout(() => adminLoad(e.target.value), 300); } });
+document.addEventListener('input', e => {
+  if (e.target.id === 'adm-q') { clearTimeout(admTimer); admTimer = setTimeout(() => adminLoad(e.target.value), 300); }
+  if (e.target.dataset && e.target.dataset.xinput && window.NOIRX) window.NOIRX.handle(e.target.dataset.xinput, e.target.dataset, e.target);
+  if (e.target.dataset && e.target.dataset.ginput && window.NOIRG) window.NOIRG.handle(e.target.dataset.ginput, e.target.dataset, e.target);
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset && e.target.dataset.xchange && window.NOIRX) window.NOIRX.handle(e.target.dataset.xchange, e.target.dataset, e.target);
+  if (e.target.dataset && e.target.dataset.gchange && window.NOIRG) window.NOIRG.handle(e.target.dataset.gchange, e.target.dataset, e.target);
+});
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet-root').classList.contains('open')) closeSheet(); });
 
@@ -749,8 +764,9 @@ async function boot() {
     try { setMe(await api('/api/me')); }
     catch (e) { $('#view').innerHTML = `<section><div class="empty">${esc(e.message)}</div></section>`; return; }
   }
+  if (!demo && window.NOIRX) { try { await window.NOIRX.load(); } catch (e) { console.warn('NOIRX load', e); } }
   render();
 }
 
-window.NOIR = {registerGame, css, boot, fa, esc, clamp, rand, pick, S};
+window.NOIR = {registerGame, css, boot, fa, esc, clamp, rand, pick, S, api, toast, render, go, setMe, avatarSVG, avatar, haptic, sfx, sheet, closeSheet, demo: () => demo, act, needLogin};
 })();

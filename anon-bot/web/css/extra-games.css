@@ -1,0 +1,262 @@
+/* NOIR board games (extra-games.js) — adapted from noir-shop-test/shop-test.html.
+   All classes are xg- prefixed so nothing collides with app.css.
+   NOTE: no overflow clipping on html/body (Telegram WebView scroll fix from
+   the test file); every board is sized with minmax(0,1fr)/% so it fits 100vw. */
+
+.xg-wrap,.xg-wrap *{box-sizing:border-box;min-width:0}
+.xg-wrap{width:100%;max-width:min(560px,100%);margin-inline:auto}
+.xg-wrap img,.xg-wrap svg{max-width:100%}
+.xg-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.xg-sb{justify-content:space-between}
+.xg-grow{flex:1 1 0;min-width:0}
+.xg-head{margin:20px 2px 10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.xg-head h2{font-size:16px;margin:0}
+.xg-small{font-size:12.5px}
+.xg-muted{color:var(--muted,#9a92b8)}
+.xg-card{background:var(--night,#100e19);border:1px solid var(--line,#2a2440);border-radius:var(--r,18px);
+  padding:16px;position:relative;max-width:100%;overflow:hidden;overflow-wrap:anywhere}
+.xg-gamecard{margin-bottom:10px;animation:xg-rise .45s ease both;
+  background:radial-gradient(130% 90% at 100% -10%,color-mix(in srgb,var(--accent,#9b6cff) 20%,transparent),transparent 55%),
+  radial-gradient(90% 70% at 0 110%,color-mix(in srgb,var(--coin,#ffb648) 12%,transparent),transparent 55%),var(--night,#100e19);
+  box-shadow:0 14px 34px -16px #000c,inset 0 1px 0 #ffffff14}
+.xg-badge{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 9px;
+  border:1px solid var(--coin,#ffb648);color:#ffd98a;background:#ffb64818;white-space:nowrap}
+.xg-btn{border:1px solid var(--line2,#2a2440);background:var(--dusk,#1a1727);color:var(--text,#f2eefc);
+  border-radius:12px;padding:9px 14px;font-size:13.5px;cursor:pointer;min-height:42px;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;overflow-wrap:anywhere;
+  transition:transform .15s ease,border-color .15s ease,background .15s ease,opacity .15s ease;touch-action:manipulation}
+.xg-btn:active{transform:scale(.96)}
+.xg-btn.primary{background:linear-gradient(160deg,var(--accent,#9b6cff),var(--accent-2,#6d3fe0));
+  border-color:transparent;color:#fff;font-weight:700}
+.xg-btn.block{display:flex;width:100%}
+.xg-btn:disabled{opacity:.45;pointer-events:none}
+.xg-sel,.xg-input{background:var(--dusk,#1a1727);border:1px solid var(--line2,#2a2440);color:var(--text,#f2eefc);
+  border-radius:12px;padding:10px 12px;font-size:14px;max-width:100%;min-width:0;min-height:44px}
+.xg-input:focus,.xg-sel:focus{border-color:var(--accent,#9b6cff);outline:none}
+.xg-chip{flex:none;background:var(--night,#100e19);border:1px solid var(--line,#2a2440);color:var(--muted,#9a92b8);
+  border-radius:999px;padding:7px 13px;font-size:13px;cursor:pointer;touch-action:manipulation;
+  transition:transform .15s ease,border-color .15s ease,background .15s ease}
+.xg-chip:active{transform:scale(.96)}
+.xg-gbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.xg-gbar h2{font-size:17px;margin:0}
+.xg-iconbtn{width:42px;height:42px;flex:none;border-radius:13px;background:var(--dusk,#1a1727);
+  border:1px solid var(--line,#2a2440);display:grid;place-items:center;color:var(--text,#f2eefc);cursor:pointer}
+.xg-iconbtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.xg-msg{text-align:center;font-size:13px;line-height:1.9;min-height:26px;background:var(--dusk,#1a1727);
+  border:1px solid var(--line,#2a2440);border-radius:12px;padding:6px 10px;margin:8px 0;overflow-wrap:anywhere}
+.xg-log{font-size:12px;color:var(--muted,#9a92b8);text-align:center;line-height:1.9;margin:6px 0;overflow-wrap:anywhere}
+.xg-winbanner{text-align:center;font-size:19px;font-weight:800;padding:14px 10px;margin:10px 0;border-radius:16px;
+  border:1px solid var(--coin,#ffb648);background:#ffb64814;animation:xg-popin .4s cubic-bezier(.2,1.4,.4,1) both}
+.xg-gamegrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.xg-gamegrid .xg-card{margin:0}
+.xg-memgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.xg-snakegrid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;direction:ltr}
+.xg-cell{aspect-ratio:1;border-radius:6px;background:var(--dusk,#1a1727);border:1px solid var(--line,#2a2440);
+  display:grid;place-items:center;font-size:11px;min-width:0;overflow:hidden}
+.xg-movebtns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.xg-movebtns .xg-btn{width:auto;flex:1 1 30%}
+.xg-tok{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:11px;
+  font-weight:800;color:#fff;border:1px solid #0006;vertical-align:-4px}
+.xg-seatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;
+  border-top:1px solid var(--line,#2a2440)}
+.xg-seatrow:first-child{border-top:0}
+.xg-code{font-size:22px;font-weight:900;letter-spacing:2px;direction:ltr;unicode-bidi:isolate}
+
+/* player chips: color + avatar initial + name, turn glows */
+.xg-chipsrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0}
+.xg-pchip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:999px;
+  border:1.5px solid var(--line,#2a2440);background:var(--dusk,#1a1727);font-size:12.5px;font-weight:700;
+  transition:all .25s ease;max-width:100%}
+.xg-pchip .xg-pava{display:inline-grid;place-items:center;width:26px;height:26px;flex:none;border-radius:50%;
+  color:#fff;font-size:13px;font-weight:800;border:2px solid #fff8;box-shadow:0 2px 6px #0009;text-shadow:0 1px 2px #000}
+.xg-pchip .xg-pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+.xg-pchip.turn{border-color:var(--coin,#ffb648);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--coin,#ffb648) 55%,transparent),0 6px 16px -6px #000c;
+  transform:translateY(-1px) scale(1.04)}
+.xg-pchip.me{border-style:solid}
+
+/* dice: pip die + 3D tumble */
+.xg-die{display:inline-grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  width:46px;height:46px;background:linear-gradient(145deg,#fff,#e6e0d2);border-radius:11px;border:1px solid #0006;
+  box-shadow:0 3px 9px #0008,inset 0 1px 0 #fff;padding:7px;gap:1px;vertical-align:middle;
+  transform-style:preserve-3d;will-change:transform;flex:none}
+.xg-die i{border-radius:50%}
+.xg-die i.on{background:radial-gradient(circle at 35% 30%,#666,#0d0d12)}
+.xg-die.red i.on{background:radial-gradient(circle at 35% 30%,#f87171,#b91c1c)}
+.xg-die.tumbling{animation:xg-tumble .65s cubic-bezier(.3,.7,.4,1)}
+.xg-die.rolling{animation:xg-diceShake .45s ease}
+@keyframes xg-tumble{0%{transform:rotate(0) translateY(0) scale(1)}
+  25%{transform:rotate(160deg) translateY(-16px) scale(1.18)}
+  55%{transform:rotate(300deg) translateY(2px) scale(.94)}
+  78%{transform:rotate(345deg) translateY(-7px) scale(1.06)}
+  100%{transform:rotate(360deg) translateY(0) scale(1)}}
+@keyframes xg-diceShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg) translateY(-4px)}
+  75%{transform:rotate(12deg) translateY(2px)}}
+
+/* pawns (منچ / مار و پله): pin pawns, hop cell-by-cell, movable bounce + gold ring */
+.xg-lpawn{position:absolute;width:6.3%;aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%);
+  border:2px solid #fff;z-index:20;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:800;
+  padding:0;text-shadow:0 1px 2px #000;cursor:default;
+  box-shadow:0 4px 8px #000b,inset 0 -5px 8px #0008,inset 0 5px 7px #fffb,inset 0 0 0 2px #0003;
+  transition:left .3s cubic-bezier(.45,.05,.35,1),top .3s cubic-bezier(.45,.05,.35,1),transform .2s ease}
+.xg-lpawn::after{content:'';position:absolute;width:40%;height:40%;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#ffffff55 70%,transparent);pointer-events:none}
+.xg-lpawn.can{cursor:pointer;z-index:30;animation:xg-pawnBounce .55s ease-in-out infinite alternate;
+  box-shadow:0 0 0 3px var(--coin,#ffb648),0 0 14px #ffb648cc,0 4px 8px #000b}
+@keyframes xg-pawnBounce{from{transform:translate(-50%,-58%) scale(1.12)}to{transform:translate(-50%,-82%) scale(1.22)}}
+.xg-lpawn.hop{animation:xg-pawnHop .34s ease-in-out}
+@keyframes xg-pawnHop{0%{transform:translate(-50%,-50%) scale(1)}
+  45%{transform:translate(-50%,-105%) scale(1.18)}100%{transform:translate(-50%,-50%) scale(1)}}
+
+/* منچ — real 15x15 board */
+.xg-ludo{position:relative;width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;direction:ltr;margin:10px 0;
+  background:linear-gradient(145deg,#fffdf4,#f3ecd9);border:4px solid #2b2118;
+  box-shadow:0 18px 40px -10px #000d,inset 0 0 0 2px #d8c9a3,inset 0 0 34px #b89b5e33}
+.xg-lbase{position:absolute;width:40%;height:40%;display:grid;place-items:center;border:1.5px solid #1f2430;
+  box-shadow:inset 0 0 22px #0005}
+.xg-lbase .xg-inner{background:#fff;border:2px solid #1f2430;border-radius:12%;width:74%;height:74%;
+  display:grid;grid-template-columns:1fr 1fr;place-items:center;padding:7%;
+  box-shadow:inset 0 3px 10px #0004,0 2px 6px #0003}
+.xg-lhole{width:80%;aspect-ratio:1;border-radius:50%;border:2px solid #1f2430;background:#fff;
+  box-shadow:inset 0 2px 5px #0005}
+.xg-lcell{position:absolute;width:6.6667%;height:6.6667%;border:1px solid #8a7f66;
+  background:linear-gradient(160deg,#fff,#f4efe0);display:grid;place-items:center;
+  font-size:12px;color:#9aa0ae;font-weight:700}
+.xg-lcenter{position:absolute;left:40%;top:40%;width:20%;height:20%;z-index:2}
+
+/* مار و پله — drawn snakes/ladders */
+.xg-slboard{position:relative;width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;direction:ltr;margin:10px 0;
+  background:#fff8e7;border:5px solid #6b4423;box-shadow:0 18px 40px -10px #000d,inset 0 0 0 2px #d8c9a3}
+.xg-slcell{position:absolute;width:10%;height:10%;border:1px solid #00000022;font-size:9px;color:#00000088;
+  padding:1px 3px;font-weight:800;box-shadow:inset 0 0 8px #92400e14}
+.xg-slboard svg{position:absolute;inset:0;width:100%;height:100%}
+.xg-slboard .xg-lpawn{transition:left .38s cubic-bezier(.45,.05,.35,1),top .38s cubic-bezier(.45,.05,.35,1)}
+
+/* تخته‌نرد — wooden board, checker flight */
+.xg-bgw{border-radius:14px;padding:9px;direction:ltr;margin:10px 0;border:4px solid #2a1708;
+  background:repeating-linear-gradient(93deg,#7a4a24 0 14px,#71431f 14px 28px,#7f5027 28px 42px),
+  linear-gradient(145deg,#7a4a24,#4a2a12);
+  box-shadow:0 18px 40px -10px #000d,inset 0 2px 0 #ffffff44,inset 0 0 34px #0007}
+.xg-bgin{display:flex;gap:6px;border:2px solid #2a1708;border-radius:8px;padding:5px;aspect-ratio:1.42;
+  background:repeating-linear-gradient(90deg,#d9b078 0 18px,#d2a96e 18px 36px),linear-gradient(160deg,#d9b078,#c49a5c);
+  box-shadow:inset 0 0 30px #7a4a2466}
+.xg-bhalf{flex:1;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.xg-brow{display:flex;height:47%}
+.xg-bpt{position:relative;flex:1;background:none;border:none;padding:0;min-width:0;cursor:default}
+.xg-btri{position:absolute;left:3%;right:3%;top:0;height:100%;clip-path:polygon(0 0,100% 0,50% 100%)}
+.xg-brow.bot .xg-btri{clip-path:polygon(0 100%,100% 100%,50% 0)}
+.xg-bpt.legal{cursor:pointer}
+.xg-bpt.legal .xg-btri{filter:drop-shadow(0 0 5px #ffb648) brightness(1.25)}
+.xg-bpt.sel .xg-btri{filter:drop-shadow(0 0 8px #ffb648) brightness(1.45)}
+.xg-bpt.dest{cursor:pointer}
+.xg-bpt.dest .xg-btri{filter:drop-shadow(0 0 7px var(--coin,#ffb648)) brightness(1.35)}
+.xg-bpt.last .xg-btri{filter:drop-shadow(0 0 7px #3fe0b5) brightness(1.3)}
+.xg-bstack{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;align-items:center;z-index:2}
+.xg-brow.bot .xg-bstack{top:auto;bottom:0;flex-direction:column-reverse}
+.xg-bchk{width:88%;aspect-ratio:1;border-radius:50%;flex:none;display:grid;place-items:center;
+  font-size:10px;font-weight:800;transition:transform .3s ease;
+  box-shadow:0 3px 6px #000a,inset 0 -4px 7px #0006,inset 0 4px 6px #ffffff99,inset 0 0 0 2px #0002}
+.xg-bchk.w{background:radial-gradient(circle at 35% 30%,#fff,#e8e2d4 65%,#b8ae97);border:2px solid #8a7f66;color:#5b5340}
+.xg-bchk.b{background:radial-gradient(circle at 35% 30%,#5a5a66,#1b1b22 65%,#000);border:2px solid #000;color:#ddd}
+.xg-bbar{width:7.5%;border-radius:5px;position:relative;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:3px;box-shadow:inset 0 0 10px #0008;
+  background:repeating-linear-gradient(0deg,#5b3a1e 0 12px,#66401f 12px 24px)}
+.xg-bbar .xg-bchk{width:92%}
+.xg-bbar.legal,.xg-btray.dest{cursor:pointer;box-shadow:inset 0 0 0 2px var(--coin,#ffb648),0 0 12px #ffb64888}
+.xg-btray{width:8.5%;background:#3a2210;border:2px inset #7a4a24;border-radius:6px;display:flex;
+  flex-direction:column;align-items:center;justify-content:space-between;padding:5px 2px}
+.xg-btray .xg-bchk{width:94%}
+.xg-bgfly{position:fixed;z-index:97;pointer-events:none;margin:0;
+  box-shadow:0 10px 18px #000b,inset 0 -4px 7px #0006,inset 0 4px 6px #ffffff99}
+.xg-bchk.desthide{visibility:hidden}
+
+/* حکم — felt, seats, center trick, face-down pile in front of collector */
+.xg-felt{position:relative;border-radius:28px;padding:12px 8px;margin:10px 0;direction:ltr;color:#fff;
+  background:radial-gradient(85% 85% at 50% 38%,#2a9d63,#14663f 58%,#0a4527 82%,#062f1a);
+  border:7px solid #6b4423;box-shadow:inset 0 0 60px #000b,inset 0 2px 0 #ffffff33,0 16px 36px -12px #000d}
+.xg-seat{text-align:center;color:#fff;font-size:12px;font-weight:700;overflow:hidden;min-width:0}
+.xg-seat .xg-ava{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 3px 8px #0009;color:#fff;font-size:16px;font-weight:800;text-shadow:0 1px 2px #000}
+.xg-seat.turn .xg-ava{box-shadow:0 0 0 3px #ffb648,0 3px 8px #0009}
+.xg-seat.win .xg-ava{box-shadow:0 0 0 3px var(--coin,#ffb648),0 0 18px #ffb648}
+.xg-seat .xg-slabel{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:#00000059;padding:2px 9px;border-radius:999px;font-size:12px;line-height:1.7;margin-top:2px}
+.xg-seat .xg-backs{white-space:nowrap;overflow:hidden;line-height:1;margin-top:2px}
+.xg-cardback{width:19px;height:27px;border-radius:5px;display:inline-block;margin-left:-10px;vertical-align:middle;
+  background:repeating-linear-gradient(45deg,#c0272d 0 4px,#7f1d1d 4px 8px);border:2px solid #fff;
+  box-shadow:0 2px 6px #0009}
+.xg-cardback:first-child{margin-left:0}
+.xg-cardback.big{width:54px;height:76px;margin:0;border-radius:8px}
+.xg-pile{display:inline-flex;align-items:center;gap:5px;margin-top:3px;font-size:10.5px;color:#ffe9a8;
+  font-weight:800;white-space:nowrap}
+.xg-pileback{position:relative;width:20px;height:29px;border-radius:5px;display:inline-block;
+  background:repeating-linear-gradient(45deg,#c0272d 0 4px,#7f1d1d 4px 8px);border:2px solid #fff;
+  box-shadow:calc(var(--th,1)*1.2px) calc(var(--th,1)*1.2px) 0 #e9e6dd,
+  calc(var(--th,1)*2.4px) calc(var(--th,1)*2.4px) 0 #cfc9b8,0 5px 10px #000a}
+.xg-playcard{position:relative;width:54px;height:76px;flex:none;padding:0;border-radius:8px;border:1px solid #0007;
+  background:linear-gradient(160deg,#fff,#e9e6dd);box-shadow:0 4px 11px #000a;color:#17171c;font-weight:800;
+  font-family:Georgia,serif;transition:transform .18s ease}
+.xg-playcard.red{color:#c81e2e}
+.xg-playcard .xg-tl{position:absolute;top:3px;left:5px;font-size:14px;line-height:1.05;text-align:center}
+.xg-playcard .xg-br{position:absolute;bottom:3px;right:5px;font-size:14px;line-height:1.05;
+  transform:rotate(180deg);text-align:center}
+.xg-playcard .xg-mid{position:absolute;inset:0;display:grid;place-items:center;font-size:31px}
+.xg-handfan{display:flex;justify-content:center;direction:ltr;padding:14px 2px 4px;min-height:92px;
+  width:100%;max-width:100%}
+.xg-handfan .xg-playcard{flex:1 1 0;min-width:0;width:auto;max-width:56px;margin-left:-16px}
+.xg-handfan .xg-playcard:first-child{margin-left:0}
+.xg-handfan.deal .xg-playcard{animation:xg-dealIn .45s cubic-bezier(.2,1.2,.4,1) both}
+@keyframes xg-dealIn{from{opacity:0;transform:translateY(-26px) rotate(-6deg) scale(.8)}to{opacity:1;transform:none}}
+button.xg-playcard:not(:disabled){cursor:pointer}
+button.xg-playcard.legal{box-shadow:0 0 0 2px var(--coin,#ffb648),0 10px 20px -6px #000c;transform:translateY(-9px)}
+button.xg-playcard.legal:hover,button.xg-playcard.legal:active{transform:translateY(-16px) scale(1.06)}
+button.xg-playcard:disabled{filter:brightness(.8) saturate(.75)}
+.xg-trickzone{position:relative;height:198px;flex:1;min-width:0}
+.xg-trickcard{position:absolute;left:50%;top:50%;transform:var(--tx);
+  transition:transform .6s cubic-bezier(.45,.05,.35,1),opacity .5s ease}
+.xg-trickcard .xg-playcard{position:relative;left:auto;top:auto;transition:transform .55s ease,background .2s ease}
+.xg-trickcard.new .xg-playcard{animation:xg-playIn .4s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes xg-playIn{from{opacity:0;scale:.6}to{opacity:1;scale:1}}
+.xg-tricktag{position:absolute;z-index:3;top:-13px;left:50%;transform:translateX(-50%);white-space:nowrap;
+  color:#fff;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;border:1.5px solid #fff9;
+  box-shadow:0 3px 8px #0009;max-width:68px;overflow:hidden;text-overflow:ellipsis;line-height:1.6}
+.xg-trickcard.pos1 .xg-tricktag,.xg-trickcard.pos3 .xg-tricktag{top:auto;bottom:-13px}
+.xg-trickcard.win{z-index:2}
+.xg-trickcard.win .xg-playcard{box-shadow:0 0 0 3px var(--coin,#ffb648),0 0 22px #ffb648cc,0 6px 14px #000a}
+.xg-trickzone.lineup .xg-trickcard{transform:translate(calc(-50% + var(--lx)),-50%) rotate(0deg)}
+.xg-trickzone.to0 .xg-trickcard{transform:translate(-50%,78px) scale(.55);opacity:0}
+.xg-trickzone.to1 .xg-trickcard{transform:translate(-210%,-50%) scale(.55);opacity:0}
+.xg-trickzone.to2 .xg-trickcard{transform:translate(-50%,-178%) scale(.55);opacity:0}
+.xg-trickzone.to3 .xg-trickcard{transform:translate(110%,-50%) scale(.55);opacity:0}
+.xg-trickcard.flip .xg-playcard{transform:rotateY(180deg);
+  background:repeating-linear-gradient(45deg,#c0272d 0 5px,#7f1d1d 5px 10px);border:2px solid #fff}
+.xg-trickcard.flip .xg-playcard span{opacity:0}
+.xg-trickcard.flip .xg-tricktag{opacity:0}
+.xg-trumpbadge{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;vertical-align:middle;
+  background:radial-gradient(circle at 35% 30%,#ffe9a8,#ffb648 65%,#c77f12);color:#5b3a05;
+  font-size:16px;font-weight:900;border:2px solid #fff3;box-shadow:0 3px 9px #0009}
+.xg-suitbtn{flex:1;font-size:22px;background:#0006;color:#fff;border-radius:999px;padding:7px 13px;cursor:pointer;
+  border:1px solid var(--line,#2a2440);min-height:44px;touch-action:manipulation}
+.xg-suitbtn.red{color:#f87171}
+
+/* confetti + entrances */
+.xg-confetti{position:fixed;top:-12px;z-index:96;width:9px;height:14px;pointer-events:none;border-radius:2px;
+  animation:xg-confFall linear both}
+@keyframes xg-confFall{to{transform:translateY(105vh) rotate(720deg);opacity:.7}}
+@keyframes xg-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes xg-popin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+
+/* light mode (shell sets data-mode=light, as in the test file) */
+html[data-mode=light] .xg-card,html[data-theme=light] .xg-card{
+  background:radial-gradient(130% 90% at 100% -10%,color-mix(in srgb,var(--accent,#9b6cff) 14%,transparent),transparent 55%),
+  var(--night,#fff);box-shadow:0 10px 26px -16px #3b2d6b55}
+html[data-mode=light] .xg-badge,html[data-theme=light] .xg-badge{color:#8a5a08}
+html[data-mode=light] .xg-pchip,html[data-theme=light] .xg-pchip{background:#fff}
+html[data-mode=light] .xg-msg,html[data-theme=light] .xg-msg{background:#fff}
+html[data-mode=light] .xg-winbanner,html[data-theme=light] .xg-winbanner{color:#7a5205}
+
+@media(prefers-reduced-motion:reduce){
+  .xg-wrap *, .xg-wrap *::before, .xg-wrap *::after{
+    animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .xg-confetti{display:none}
+}

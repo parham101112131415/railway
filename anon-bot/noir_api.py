@@ -10,6 +10,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import noir_core as core
+import noir_extra as extra
+import noir_rooms as rooms
 
 BASE_DIR = Path(__file__).resolve().parent
 BOT_DIR = Path(os.getenv("NOIR_BOT_DIR", str(BASE_DIR)))
@@ -34,6 +36,9 @@ if not BOT_TOKEN:
 
 core.configure(os.getenv("NOIR_DB_PATH") or (BOT_DIR / "bot.db"))
 core.init_db()
+extra.register_catalog()
+extra.init_extra()
+rooms.init_rooms()
 
 app = FastAPI(title="NOIR Mini App API", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -175,6 +180,112 @@ def admin_grant(body: GrantBody, x_telegram_init_data: str | None = Header(defau
             res["notified"] = core.send_telegram(BOT_TOKEN, t["id"], text)
     return res
 
+
+
+# ---------------------------------------------------------------- NOIR expansion (shop/economy/admin/rooms)
+
+class XBody(BaseModel):
+    model_config = {"extra": "allow"}
+
+
+@app.get("/api/x/state")
+def x_state(x_telegram_init_data: str | None = Header(default=None)):
+    return extra.state(who(x_telegram_init_data))
+
+
+@app.post("/api/x/prefs")
+def x_prefs(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    d = body.model_dump()
+    return extra.prefs(who(x_telegram_init_data), d.get("lang"), d.get("mode"))
+
+
+@app.post("/api/x/buy")
+def x_buy(body: ItemBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.buy(who(x_telegram_init_data), body.item_id)
+
+
+@app.post("/api/x/fav")
+def x_fav(body: EquipBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.fav(who(x_telegram_init_data), body.item_id, body.on)
+
+
+@app.post("/api/x/cart")
+def x_cart(body: EquipBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.cart(who(x_telegram_init_data), body.item_id, body.on)
+
+
+@app.post("/api/x/cart/checkout")
+def x_checkout(x_telegram_init_data: str | None = Header(default=None)):
+    return extra.checkout(who(x_telegram_init_data))
+
+
+@app.post("/api/x/gift")
+def x_gift(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    d = body.model_dump()
+    return extra.gift(who(x_telegram_init_data), str(d.get("target", "")), str(d.get("kind", "coins")),
+                      d.get("amount"), d.get("item_id"))
+
+
+@app.post("/api/x/redeem")
+def x_redeem(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.redeem(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.post("/api/x/wheel")
+def x_wheel(x_telegram_init_data: str | None = Header(default=None)):
+    return extra.wheel(who(x_telegram_init_data))
+
+
+@app.post("/api/x/auction/bid")
+def x_bid(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.auction_bid(who(x_telegram_init_data), body.model_dump().get("amount"))
+
+
+@app.post("/api/x/referral")
+def x_referral(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.referral(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.post("/api/x/admin")
+def x_admin(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.admin(who(x_telegram_init_data), body.model_dump())
+
+
+@app.post("/api/x/room/create")
+def room_create(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    d = body.model_dump()
+    return rooms.create(who(x_telegram_init_data), str(d.get("game", "")), d.get("count"), str(d.get("mode", "bot")))
+
+
+@app.post("/api/x/room/join")
+def room_join(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return rooms.join(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.post("/api/x/room/leave")
+def room_leave(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return rooms.leave(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.post("/api/x/room/start")
+def room_start(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return rooms.start(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.post("/api/x/room/fill")
+def room_fill(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return rooms.fill(who(x_telegram_init_data), str(body.model_dump().get("code", "")))
+
+
+@app.get("/api/x/room/state")
+def room_state(code: str = "", x_telegram_init_data: str | None = Header(default=None)):
+    return rooms.state(who(x_telegram_init_data), code)
+
+
+@app.post("/api/x/room/action")
+def room_action(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    d = body.model_dump()
+    return rooms.action(who(x_telegram_init_data), str(d.get("code", "")), d.get("action") or {})
 
 @app.get("/")
 def index():
