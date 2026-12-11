@@ -11,9 +11,10 @@ const rand = (n) => Math.floor(Math.random() * n);
 const pick = a => a[rand(a.length)];
 
 const tg = window.Telegram && window.Telegram.WebApp;
-/* Telegram also passes launch data in the URL hash (#tgWebAppData=...).
-   Read it directly so auth still works if telegram-web-app.js failed to
-   load (e.g. telegram.org unreachable) instead of falling into guest mode. */
+/* Telegram passes launch data in the URL hash (#tgWebAppData=...).
+   Extract from every source and re-extract at boot(): some clients
+   inject the hash after first paint, and deciding guest mode once at
+   script load locked real Telegram launches into demo mode. */
 function hashInitData() {
   try {
     const h = location.hash.replace(/^#/, '');
@@ -21,8 +22,24 @@ function hashInitData() {
     return p.get('tgWebAppData') || '';
   } catch { return ''; }
 }
-const initData = (tg && tg.initData) || hashInitData();
-const demo = !initData;
+function storedInitData() {
+  try {
+    const raw = sessionStorage.getItem('initParams');
+    const p = raw ? JSON.parse(raw) : null;
+    return (p && p.tgWebAppData) || '';
+  } catch { return ''; }
+}
+function extractInitData() {
+  return (tg && tg.initData) || hashInitData() || storedInitData() || '';
+}
+let initData = extractInitData();
+let demo = !initData;
+function launchDiag() {
+  try {
+    const keys = [...new URLSearchParams(location.hash.replace(/^#/, '')).keys()];
+    return `platform=${(tg && tg.platform) || '-'} ver=${(tg && tg.version) || '-'} hash=[${keys.join(',')}]`;
+  } catch { return 'diag-err'; }
+}
 
 const ORDER = ['platform', 'runner', 'snake', 'g2048', 'mines', 'ttt', 'connect4', 'memory', 'mole', 'reaction', 'typing'];
 const GAMES = {};
@@ -239,7 +256,7 @@ function homePage() {
       <div class="bar"><b style="width:${q.progress / q.goal * 100}%"></b></div></div>`;
   }).join('');
   return `<section>
-    ${demo ? '<div class="demo-note">حالت نمایشی: بازی‌ها کار می‌کنن ولی چیزی ذخیره نمی‌شه. برای ذخیره‌ی امتیاز از داخل ربات وارد شو.</div>' : ''}
+    ${demo ? '<div class="demo-note">حالت نمایشی: بازی‌ها کار می‌کنن ولی چیزی ذخیره نمی‌شه. برای ذخیره‌ی امتیاز از داخل ربات وارد شو.<br><small dir="ltr">${launchDiag()}</small></div>' : ''}
     <div class="player ${eq.glow ? 'glow-' + eq.glow : ''}">
       <div class="row" style="margin-bottom:16px">${avatar(me.avatar_id, eq, 'lg')}
         <div class="grow"><div class="small muted">خوش اومدی</div><h1 class="${nameCls(eq)}" style="font-size:21px">${esc(me.display_name)}</h1></div></div>
@@ -716,6 +733,14 @@ async function boot() {
   if (tg) {
     try { tg.ready(); tg.expand(); tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); tg.setBottomBarColor && tg.setBottomBarColor('#07060c'); } catch { /* old client */ }
   }
+  /* Re-extract launch data at boot; retry briefly in case the client
+     injected the hash late. Only then fall back to guest mode. */
+  for (let i = 0; i < 6 && !initData; i++) {
+    initData = extractInitData();
+    if (!initData) await new Promise(r => setTimeout(r, 250));
+  }
+  initData = extractInitData();
+  demo = !initData;
   render();
   try { S.cfg = await api('/api/config'); }
   catch (e) { $('#view').innerHTML = `<section><div class="empty">${esc(e.message)}</div></section>`; return; }

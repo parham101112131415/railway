@@ -44,7 +44,13 @@ async def api_error_handler(_: Request, exc: core.ApiError):
 
 
 def who(init_data: str | None) -> dict:
-    return core.verify_init_data(init_data or "", BOT_TOKEN)
+    try:
+        user = core.verify_init_data(init_data or "", BOT_TOKEN)
+    except core.ApiError as e:
+        print(f"[auth] FAIL len={len(init_data or '')} status={e.status}", flush=True)
+        raise
+    print(f"[auth] OK user={user.get('id')}", flush=True)
+    return user
 
 
 class ProfileUpdate(BaseModel):

@@ -113,7 +113,8 @@ async def _translate_llm(text: str, source: str, target: str) -> str:
 
 from telegram import (BotCommand, BotCommandScopeChat, InlineKeyboardButton,
                       InlineKeyboardMarkup, InlineQueryResultArticle,
-                      InputTextMessageContent, KeyboardButton, Poll, ReplyKeyboardMarkup, Update, WebAppInfo)
+                      InputTextMessageContent, KeyboardButton, MenuButtonWebApp, Poll,
+                      ReplyKeyboardMarkup, Update, WebAppInfo)
 from telegram.constants import ChatMemberStatus, ParseMode
 from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, PicklePersistence,
@@ -1529,6 +1530,15 @@ def main_menu(user_id: int = 0) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True, is_persistent=False)
 
 
+def noir_inline_markup() -> InlineKeyboardMarkup | None:
+    # Inline Web App buttons reliably carry initData; the reply-keyboard
+    # button alone left some clients in guest mode.
+    if NOIR_WEBAPP_URL.startswith("https://"):
+        return InlineKeyboardMarkup([[InlineKeyboardButton(
+            "🌌 NOIR Mini App", web_app=WebAppInfo(url=NOIR_WEBAPP_URL))]])
+    return None
+
+
 def url_markup(pairs) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton(tx, url=u)] for tx, u in pairs])
 
@@ -1554,6 +1564,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     if user.id in OWNER_IDS:
         await update.message.reply_text(t(user.id, "owner_help"), reply_markup=main_menu(user.id))
+        kb = noir_inline_markup()
+        if kb:
+            await update.message.reply_text("🌌 NOIR Mini App 👇", reply_markup=kb)
         return
     touch_user(user)
     photo = get_setting("welcome_photo")
@@ -1572,6 +1585,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(welcome_text(user.id), reply_markup=kb)
     else:
         await update.message.reply_text(welcome_text(user.id), reply_markup=kb)
+    kb = noir_inline_markup()
+    if kb:
+        await update.message.reply_text("🌌 NOIR Mini App 👇", reply_markup=kb)
     missing = await missing_channels(context, user.id)
     if missing:
         await update.message.reply_text(t(user.id, "join_text"),
@@ -6033,6 +6049,12 @@ async def post_init(app: Application):
         ]
 
     first_owner = OWNER_IDS_ORDERED[0]
+    if NOIR_WEBAPP_URL.startswith("https://"):
+        try:
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="🌌 NOIR", web_app=WebAppInfo(url=NOIR_WEBAPP_URL)))
+        except TelegramError as e:
+            logging.warning("set_chat_menu_button failed: %s", e)
     try:
         await app.bot.set_my_commands([BotCommand("start", t(first_owner, "cmd_start")),
                                        BotCommand("level", t(first_owner, "cmd_level")),
