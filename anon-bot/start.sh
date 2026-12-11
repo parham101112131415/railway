@@ -31,19 +31,27 @@ mkdir -p "$DATA_DIR/argos/packages"
 
 # DB seed migration: if DB_SEED_URL / PERSIST_SEED_URL are set and the
 # target file does not exist yet, download base64 text and decode into
-# place before starting bot/api. Existing files are never overwritten.
-# Download/decode failure logs loudly but boot continues.
+# place before starting bot/api. Existing files are never overwritten
+# UNLESS FORCE_SEED=1 (cutover re-seed): then existing file is backed
+# up to <dest>.pre-force-seed and replaced by the seed. Remove
+# FORCE_SEED after the forced boot or every restart re-seeds.
+# Download/decode failure logs loudly but boot continues (existing
+# file kept untouched on failure).
 seed_file() {
   url="$1"; dest="$2"; label="$3"
-  if [ -n "$url" ] && [ ! -f "$dest" ]; then
-    echo "[seed] $label missing, downloading seed..."
+  if [ -n "$url" ] && { [ ! -f "$dest" ] || [ "${FORCE_SEED:-0}" = "1" ]; }; then
+    echo "[seed] $label downloading seed (FORCE_SEED=${FORCE_SEED:-0})..."
     tmp="$(mktemp)"
     if python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$url" "$tmp" \
        && base64 -d "$tmp" > "$dest.tmp" && [ -s "$dest.tmp" ]; then
+      if [ -f "$dest" ]; then
+        cp -a "$dest" "$dest.pre-force-seed"
+        echo "[seed] $label existing file backed up to $dest.pre-force-seed"
+      fi
       mv "$dest.tmp" "$dest"
       echo "[seed] $label seeded ($(stat -c%s "$dest") bytes)"
     else
-      echo "[seed] ERROR: $label seed download/decode FAILED, continuing boot without it" >&2
+      echo "[seed] ERROR: $label seed download/decode FAILED, continuing boot with existing file" >&2
       rm -f "$dest.tmp"
     fi
     rm -f "$tmp"
