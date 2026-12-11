@@ -6,6 +6,9 @@
   --coin:#ffb648; --win:#5be3b0; --lose:#ff5c7c;
   --r:18px; --r-sm:12px;
   --safe-b:env(safe-area-inset-bottom,0px);
+  /* Telegram layout viewport can extend below the visible area; lift fixed
+     bottom UI by the difference so the tab bar is not cut off-screen. */
+  --bottom-offset:max(0px,calc(100lvh - var(--tg-viewport-stable-height,100lvh)));
   --font:Vazirmatn,"Vazir","IRANSans","Segoe UI",Tahoma,system-ui,sans-serif;
 }
 [data-theme=ember]{--accent:#ff7a3d;--accent-2:#d9501a;--accent-ink:#3b1204}
@@ -27,18 +30,18 @@ input{font:inherit;color:inherit}
 .ltr{direction:ltr;unicode-bidi:isolate}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
-#shell{max-width:520px;margin:0 auto;padding:14px 16px calc(96px + var(--safe-b))}
+#shell{max-width:520px;margin:0 auto;padding:14px 16px calc(116px + var(--safe-b))}
 #view>section{animation:in .22s ease-out}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* ------------------------------------------------ tab bar */
-#tabbar{position:fixed;z-index:20;left:0;right:0;bottom:0;display:flex;justify-content:center;
-  padding:8px 12px calc(8px + var(--safe-b));pointer-events:none}
-#tabbar .bar{pointer-events:auto;display:flex;width:100%;max-width:520px;padding:6px;border-radius:22px;
+#tabbar{position:fixed;z-index:20;left:0;right:0;bottom:var(--bottom-offset);display:flex;justify-content:center;
+  padding:10px 12px calc(10px + var(--safe-b));pointer-events:none}
+#tabbar .bar{pointer-events:auto;display:flex;width:100%;max-width:520px;min-height:66px;padding:6px;border-radius:22px;
   background:rgba(18,15,28,.82);border:1px solid var(--line2);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-#tabbar button{flex:1;display:grid;justify-items:center;gap:2px;padding:7px 0 5px;border-radius:16px;
-  color:var(--muted);font-size:11px;transition:color .15s,background .15s}
-#tabbar button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#tabbar button{flex:1;display:grid;justify-items:center;align-content:center;gap:3px;min-height:54px;padding:8px 0 6px;border-radius:16px;
+  color:var(--muted);font-size:12.5px;line-height:1.25;transition:color .15s,background .15s}
+#tabbar button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tabbar button[aria-current=page]{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
 body.in-game #tabbar{display:none}
 body.in-game #shell{padding-bottom:24px}
@@ -202,7 +205,7 @@ h3{font-size:14px;font-weight:700}
 .cell:disabled{cursor:default}
 
 /* ------------------------------------------------ sheet / toast */
-#sheet-root{position:fixed;inset:0;z-index:40;pointer-events:none}
+#sheet-root{position:fixed;inset:0 0 var(--bottom-offset) 0;z-index:40;pointer-events:none}
 .scrim{position:absolute;inset:0;background:rgba(3,2,8,.66);opacity:0;transition:opacity .2s;pointer-events:auto}
 .sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;padding:22px 20px calc(22px + var(--safe-b));
   border-radius:26px 26px 0 0;background:var(--night);border:1px solid var(--line2);border-bottom:0;pointer-events:auto;
@@ -216,7 +219,7 @@ h3{font-size:14px;font-weight:700}
 .score-big{font-size:46px;font-weight:800;text-align:center;line-height:1.1}
 .rewards{display:flex;justify-content:center;gap:10px;margin:14px 0}
 .tag-new{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--win);color:#04281c;font-size:12px;font-weight:800;vertical-align:middle}
-#toast{position:fixed;z-index:60;left:50%;bottom:calc(92px + var(--safe-b));transform:translate(-50%,16px);max-width:min(92vw,440px);
+#toast{position:fixed;z-index:60;left:50%;bottom:calc(104px + var(--safe-b) + var(--bottom-offset));transform:translate(-50%,16px);max-width:min(92vw,440px);
   padding:11px 18px;border-radius:14px;background:var(--dusk2);border:1px solid var(--line2);box-shadow:0 12px 36px rgba(0,0,0,.5);
   font-size:14px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}

@@ -731,7 +731,7 @@ function css(id, text) {
 
 async function boot() {
   if (tg) {
-    try { tg.ready(); tg.expand(); tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); tg.setBottomBarColor && tg.setBottomBarColor('#07060c'); } catch { /* old client */ }
+    try { tg.ready(); tg.expand(); tg.onEvent && tg.onEvent('viewportChanged', () => tg.expand()); tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); tg.setBottomBarColor && tg.setBottomBarColor('#07060c'); } catch { /* old client */ }
   }
   /* Re-extract launch data at boot; retry briefly in case the client
      injected the hash late. Only then fall back to guest mode. */
