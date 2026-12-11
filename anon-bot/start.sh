@@ -33,6 +33,35 @@ seed_file() {
 seed_file "${DB_SEED_URL:-}" "$DATA_DIR/bot.db" "bot.db"
 seed_file "${PERSIST_SEED_URL:-}" "$DATA_DIR/bot_persistence.pickle" "bot_persistence.pickle"
 
+# BOT_TOKEN seed: dashboard setup needs no secret typing. If BOT_TOKEN
+# env is empty, load from $DATA_DIR/.bot_token if present, else download
+# base64 text from TOKEN_SEED_URL, decode, persist chmod 600, export.
+# Never log the value.
+if [ -z "${BOT_TOKEN:-}" ]; then
+  if [ -s "$DATA_DIR/.bot_token" ]; then
+    BOT_TOKEN="$(cat "$DATA_DIR/.bot_token")"
+    export BOT_TOKEN
+    echo "[seed] BOT_TOKEN loaded from volume file"
+  elif [ -n "${TOKEN_SEED_URL:-}" ]; then
+    echo "[seed] BOT_TOKEN missing, downloading seed..."
+    tmp="$(mktemp)"
+    if python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$TOKEN_SEED_URL" "$tmp" \
+       && base64 -d "$tmp" > "$DATA_DIR/.bot_token.tmp" && [ -s "$DATA_DIR/.bot_token.tmp" ]; then
+      mv "$DATA_DIR/.bot_token.tmp" "$DATA_DIR/.bot_token"
+      chmod 600 "$DATA_DIR/.bot_token"
+      BOT_TOKEN="$(cat "$DATA_DIR/.bot_token")"
+      export BOT_TOKEN
+      echo "[seed] BOT_TOKEN seeded and persisted to volume"
+    else
+      echo "[seed] ERROR: BOT_TOKEN seed download/decode FAILED, continuing boot without it" >&2
+      rm -f "$DATA_DIR/.bot_token.tmp"
+    fi
+    rm -f "$tmp"
+  else
+    echo "[seed] WARNING: BOT_TOKEN env empty and no TOKEN_SEED_URL set" >&2
+  fi
+fi
+
 # Argos models (~3.4 GB) download into the volume in the background;
 # translator falls back to LLM/MyMemory until they land.
 if [ "${SKIP_ARGOS:-0}" != "1" ]; then
