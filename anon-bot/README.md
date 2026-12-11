@@ -9,8 +9,8 @@ the API stays in the foreground for Railway healthchecks
 ## Railway setup
 
 1. New service from this directory (Dockerfile builder, see `railway.json`).
-2. **Volume**: attach a volume mounted at **`/data`** (≥5 GB: bot.db +
-   persistence + ~3.4 GB Argos models).
+2. **Volume**: attach a volume mounted at **`/data`** (500 MB trial cap is
+   enough: bot.db + persistence + ~262 MB Argos fa<->en pair).
 3. **Networking**: generate a public domain; that domain is the miniapp URL.
 4. **Variables** (names only — copy values from the current VM `.env`):
    - `BOT_TOKEN` (required)
@@ -21,10 +21,13 @@ the API stays in the foreground for Railway healthchecks
    - Optional: `CHANNEL`, `CHANNEL_LINK`, `NOIR_DAILY_XP_CAP`, `NOIR_DAILY_COIN_CAP`
    - Provided by Railway: `PORT`. Defaults in code: `DATA_DIR=/data`,
      `NOIR_DB_PATH=/data/bot.db`, `DL_WORKER_SOCK`, `DL_OUT_DIR`.
-5. First boot downloads Argos Translate packages (~30 packages, ~3.4 GB)
-   into `/data/argos/packages` in the background. Until that finishes the
-   translator uses its LLM/MyMemory fallbacks. Later boots skip installed
-   packages.
+5. First boot downloads ONLY the Argos fa<->en pair (~131 MB each way,
+   ~262 MB total) into `/data/argos/packages` in the background; other
+   languages use the LLM/MyMemory fallbacks. `ARGOS_PAIRS` overrides the
+   pair set. Bootstrap checks free space (package estimate + 100 MB
+   headroom) and skips instead of filling the volume. `start.sh`
+   self-heals: if `/data/argos/.pairs` marker is missing/mismatched the
+   whole argos dir is wiped before boot (db/pickle/token untouched).
 
 ## Cutover (VM bot still running until then)
 
@@ -42,8 +45,8 @@ the API stays in the foreground for Railway healthchecks
 
 - Downloader: YouTube/Instagram often login-wall datacenter IPs (Railway
   included) — same limitation as the VM today.
-- Argos first-boot download needs outbound internet and ~3.4 GB volume;
-  translator is degraded (fallback only) until it completes.
+- Argos first-boot download needs outbound internet and ~262 MB volume;
+  fa<->en is fallback-only until it completes, other languages always are.
 - `dl_worker.py` no longer runs in a separate mount namespace (single
   container); it still only receives allowlisted URLs over a unix socket,
   but a yt-dlp exploit would share the container. Accepted tradeoff for
