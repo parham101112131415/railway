@@ -1210,7 +1210,16 @@ function bgUserMove(m) {
    GET  /api/x/room/state?code=CODE
    POST /api/x/room/action {code, action:{type,...}}
    Responses may be the room itself or {room}; both are unwrapped. */
-const unwrapRoom = r => (r && (r.room || r.state || r)) || null;
+const unwrapRoom = r => {
+  const room = (r && (r.room || r.state || r)) || null;
+  /* server mench encoding: 51..55 home column, 56 finished;
+     local renderer: 51..56 home column, 57 finished */
+  if (room && room.game === 'mench' && room.game_state && room.game_state.pawns) {
+    room.game_state = {...room.game_state,
+      pawns: room.game_state.pawns.map(ts => ts.map(v => v >= 56 ? 57 : v))};
+  }
+  return room;
+};
 const isRoom = r => !!(r && (r.code != null) && (r.seats || r.game_state || r.status));
 function playersFromRoom(room) {
   const seats = (room.seats || []).slice().sort((a, b) => a.seat - b.seat);

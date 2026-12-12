@@ -680,7 +680,7 @@ document.addEventListener('click', async e => {
   const a = el.dataset.act, d = el.dataset;
   haptic('select');
   if (a.startsWith('x-') && window.NOIRX && await window.NOIRX.handle(a, d, el)) return;
-  if (a.startsWith('g-') && window.NOIRG && await window.NOIRG.handle(a, d, el)) return;
+  if (a.startsWith('xg-') && window.NOIRG && await window.NOIRG.handle(a, d, el)) return;
   switch (a) {
     case 'tab': S.page = d.id; go(d.id); break;
     case 'seg': S.arcadeTab = d.v; render(); if (d.v === 'ranks') loadBoard(S.board); break;
