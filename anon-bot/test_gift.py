@@ -63,7 +63,9 @@ out = extra.admin(PARHAM, {"action": "gift_code", "code": "FLEX1", "coins": 50,
 assert out["code"] == "FLEX1"
 codes = extra.state(PARHAM)["gift_codes"]
 assert any(c["code"] == "FLEX1" and c["max_uses"] == 2 and c["expires_at"] for c in codes)
-r = extra.redeem(U2, "FLEX1"); assert r["reward"] == {"coins": 50, "xp": 20, "item_id": item2}
+r = extra.redeem(U2, "FLEX1")
+assert r["reward"]["coins"] == 50 and r["reward"]["xp"] == 20
+assert r["reward"]["item_id"] == item2 and r["reward"]["item_ids"] == [item2]
 try:
     extra.redeem(U2, "FLEX1"); assert False
 except core.ApiError as e:
@@ -97,4 +99,57 @@ try:
     extra.redeem(U4, "NOIR100"); assert False
 except core.ApiError as e:
     assert e.status == 409
-print("test_gift: ALL PASS (free owner gift, 403 others, normal deduct, flexible codes)")
+# --- multi-item code: 3 items + coins + XP in ONE code
+multi = [i["id"] for i in noir_catalog.CATALOG if i["cat"] in ("frame", "badge", "pet")][:3]
+assert len(multi) == 3
+out = extra.admin(PARHAM, {"action": "gift_code", "code": "MULTI1", "coins": 70,
+                           "xp": 30, "item_ids": multi + [multi[0]], "uses": 3})
+assert out["code"] == "MULTI1" and out["item_ids"] == multi, out
+codes = {c["code"]: c for c in extra.state(PARHAM)["gift_codes"]}
+assert codes["MULTI1"]["item_ids"] == multi, codes["MULTI1"]
+assert codes["MULTI1"]["item_id"] == multi[0]  # legacy column = first item
+U5 = {"id": 1005, "first_name": "E", "username": "userfive"}; extra.state(U5)
+b5 = extra.state(U5)["profile"]
+r = extra.redeem(U5, "MULTI1")
+assert r["reward"]["item_ids"] == multi and r["reward"]["granted_item_ids"] == multi
+a5 = extra.state(U5)["profile"]
+assert all(i in a5["owned"] for i in multi), a5["owned"]
+assert a5["coins"] == b5["coins"] + 70 and a5["xp"] == b5["xp"] + 30
+try:
+    extra.redeem(U5, "MULTI1"); assert False
+except core.ApiError as e:
+    assert e.status == 409  # once per user
+# already-owned item skipped gracefully, rest granted, use consumed
+U6 = {"id": 1006, "first_name": "F", "username": "usersix"}; extra.state(U6)
+extra.gift(PARHAM, "1006", "item", item_id=multi[0])
+r = extra.redeem(U6, "MULTI1")
+assert r["reward"]["granted_item_ids"] == multi[1:], r["reward"]
+assert all(i in extra.state(U6)["profile"]["owned"] for i in multi)
+# all items owned + no coins/xp -> 409, use NOT consumed
+extra.admin(PARHAM, {"action": "gift_code", "code": "MULTI2",
+                     "item_ids": multi, "uses": 1})
+try:
+    extra.redeem(U5, "MULTI2"); assert False
+except core.ApiError as e:
+    assert e.status == 409
+r = extra.redeem(U4, "MULTI2")  # still usable by someone else
+assert all(i in extra.state(U4)["profile"]["owned"] for i in multi)
+# legacy single-item code (only item_id column, no items-table rows) redeems
+with core.db(write=True) as con:
+    con.execute("INSERT INTO noir_gift_codes(code, coins, item_id, uses_left, ts, xp, max_uses, expires_at, active) "
+                "VALUES('LEGACY1', 5, ?, 1, ?, 0, 1, 0, 1)", (multi[1], int(time.time())))
+U7 = {"id": 1007, "first_name": "G", "username": "userseven"}; extra.state(U7)
+r = extra.redeem(U7, "LEGACY1")
+assert r["reward"]["item_ids"] == [multi[1]] and multi[1] in extra.state(U7)["profile"]["owned"]
+# unknown item in list rejected
+try:
+    extra.admin(PARHAM, {"action": "gift_code", "code": "BAD1",
+                         "item_ids": [multi[0], "no-such-item"], "uses": 1}); assert False
+except core.ApiError as e:
+    assert e.status == 404
+# delete removes multi code + its items
+extra.admin(PARHAM, {"action": "gift_code_delete", "code": "MULTI1"})
+assert not any(c["code"] == "MULTI1" for c in extra.state(PARHAM)["gift_codes"])
+with core.db() as con:
+    assert con.execute("SELECT COUNT(*) FROM noir_gift_code_items WHERE code='MULTI1'").fetchone()[0] == 0
+print("test_gift: ALL PASS (free owner gift, 403 others, normal deduct, flexible + multi-item codes)")

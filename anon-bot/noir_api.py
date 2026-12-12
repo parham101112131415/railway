@@ -124,7 +124,16 @@ def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
                 else _item_label(body.get("item_id")))
         return "هدیه فرستاد", f"{what} به {body.get('target')}" + tail
     if path == "/api/x/redeem":
-        return "کد هدیه استفاده کرد", str(body.get("code") or "") + tail
+        reward = resp.get("reward") or {}
+        names = "، ".join(_item_label(i) for i in (reward.get("item_ids") or []))
+        bits = [str(body.get("code") or "")]
+        if names:
+            bits.append("آیتم‌ها: " + names)
+        if reward.get("coins"):
+            bits.append(f"{reward['coins']:,} سکه")
+        if reward.get("xp"):
+            bits.append(f"{reward['xp']:,} امتیاز")
+        return "کد هدیه استفاده کرد", " — ".join(bits) + tail
     if path == "/api/x/wheel":
         return "چرخ شانس چرخوند", f"جایزه: {resp.get('prize')}" + tail
     if path == "/api/x/auction/bid":
@@ -133,6 +142,19 @@ def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
         return "کد معرف ثبت کرد", str(body.get("code") or "") + tail
     if path == "/api/x/admin":
         act = str(body.get("action") or "")
+        if act == "gift_code":
+            ids = body.get("item_ids") or ([body["item_id"]] if body.get("item_id") else [])
+            names = "، ".join(_item_label(i) for i in ids)
+            bits = [f"کد: {resp.get('code') or body.get('code') or 'خودکار'}"]
+            if body.get("coins"):
+                bits.append(f"{body['coins']} سکه")
+            if body.get("xp"):
+                bits.append(f"{body['xp']} امتیاز")
+            if names:
+                bits.append("آیتم‌ها: " + names)
+            if body.get("uses"):
+                bits.append(f"{body['uses']} نفر")
+            return "کد هدیه ساخت", " — ".join(bits)
         bits = [f"{k}={body[k]}" for k in
                 ("item_id", "user_id", "price", "pct", "coins", "code", "on")
                 if body.get(k) not in (None, "")]

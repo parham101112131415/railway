@@ -135,7 +135,7 @@ const XTR = {
 
 /* ------------------------------------------------ module state */
 const UI = {cat: 'all', query: '', sort: '', ownedOnly: false, board: 'coins',
-  adminItem: '', giftCode: '', view: 'shop', menu: false};
+  adminItem: '', giftCode: '', giftItems: [], view: 'shop', menu: false};
 let wheelDeg = 0, wheelSpinning = false, busy = false, gradSeq = 0;
 const expiredSeen = new Set();
 
@@ -208,6 +208,42 @@ function allItemOptions(withNone) {
   CATKEYS.forEach(c => catalog().filter(it => it.cat === c).forEach(it =>
     opts.push({value: it.id, label: `${catName(c)} — ${itemName(it)}`})));
   return opts;
+}
+
+/* Multi-select item picker for gift codes: searchable checkable list +
+   selected chips. Selection lives in UI.giftItems; toggling updates the
+   DOM in place so the rest of the form (code/coins/xp/uses) is kept. */
+function giftItemChipsHTML() {
+  if (!UI.giftItems.length)
+    return '<span class="small muted">آیتمی انتخاب نشده — می‌تونی چندتا انتخاب کنی</span>';
+  return UI.giftItems.map(id => {
+    const it = itemById(id);
+    return `<button type="button" class="chip x-giftchip" data-act="x-giftitem-remove" data-id="${esc(id)}" title="حذف">${esc(it ? itemName(it) : id)} ✕</button>`;
+  }).join('');
+}
+function giftItemPickerHTML() {
+  const rows = [];
+  CATKEYS.forEach(c => catalog().filter(it => it.cat === c).forEach(it => {
+    const on = UI.giftItems.includes(it.id);
+    rows.push(`<button type="button" class="x-giftrow${on ? ' on' : ''}" data-act="x-giftitem-toggle" data-id="${esc(it.id)}" data-name="${esc((catName(c) + ' ' + itemName(it)).toLowerCase())}" aria-pressed="${on}"><span class="x-giftcheck">${on ? '✓' : ''}</span><span class="grow">${esc(catName(c))} — ${esc(itemName(it))}</span></button>`);
+  }));
+  return `<label class="x-label">🎁 آیتم‌های کد — <span id="x-giftitem-count">${num(UI.giftItems.length)} آیتم انتخاب شده</span></label>
+    <div id="x-giftitem-chips" class="x-row" style="margin-bottom:8px">${giftItemChipsHTML()}</div>
+    <input id="x-adm-giftitem-search" class="input" data-xinput="x-giftitem-search"
+      placeholder="🔍 جست‌وجوی آیتم کد…" autocomplete="off">
+    <div id="x-giftitem-list" class="x-giftlist">${rows.join('')}</div>`;
+}
+function refreshGiftItemPicker() {
+  const chips = $('#x-giftitem-chips'), count = $('#x-giftitem-count');
+  if (chips) chips.innerHTML = giftItemChipsHTML();
+  if (count) count.textContent = num(UI.giftItems.length) + ' آیتم انتخاب شده';
+  document.querySelectorAll('#x-giftitem-list .x-giftrow').forEach(r => {
+    const on = UI.giftItems.includes(r.dataset.id);
+    r.classList.toggle('on', on);
+    r.setAttribute('aria-pressed', on);
+    const chk = r.querySelector('.x-giftcheck');
+    if (chk) chk.textContent = on ? '✓' : '';
+  });
 }
 
 /* ------------------------------------------------ prefs / load */
@@ -801,7 +837,7 @@ function adminHTML() {
       <button class="btn" data-act="x-admin-ann">${esc(t('apply'))}</button>
     </div>
 
-    <label class="x-label">🎟️ ساخت کد هدیه — سکه و/یا امتیاز و/یا آیتم</label>
+    <label class="x-label">🎟️ ساخت کد هدیه — سکه و/یا امتیاز و/یا چند آیتم</label>
     <div class="x-grid2">
       <input id="x-adm-giftcode-text" class="input ltr" placeholder="کد دلخواه (خالی = خودکار)" autocomplete="off">
       <input id="x-adm-giftamt" class="input num" type="number" inputmode="numeric" min="0" value="250" placeholder="سکه" aria-label="سکه">
@@ -810,11 +846,7 @@ function adminHTML() {
       <input id="x-adm-giftxp" class="input num" type="number" inputmode="numeric" min="0" value="0" placeholder="امتیاز XP" aria-label="امتیاز">
       <input id="x-adm-giftuses" class="input num" type="number" inputmode="numeric" min="1" value="1" placeholder="چند نفر؟" aria-label="تعداد نفر">
     </div>
-    <input id="x-adm-giftitem-search" class="input" style="margin-top:8px" data-xinput="x-dd-search"
-      data-menu="x-adm-giftitem-menu" placeholder="🔍 جست‌وجوی آیتم کد…" autocomplete="off">
-    <div style="margin-top:8px">
-      ${dd({id: 'x-adm-giftitem', ariaLabel: 'آیتم کد هدیه', value: '', options: allItemOptions(true)})}
-    </div>
+    ${giftItemPickerHTML()}
     <div class="x-row" style="margin-top:8px">
       ${dd({id: 'x-adm-giftexp', className: 'grow', ariaLabel: 'انقضا', value: '0',
         options: [{value: '0', label: '♾️ بدون انقضا'}, {value: '1', label: '⏳ ۱ ساعت'},
@@ -825,10 +857,12 @@ function adminHTML() {
     ${UI.giftCode ? `<p class="small" style="margin:8px 0">🎟️ <b class="ltr">${esc(UI.giftCode)}</b>
       <button class="chip" data-act="x-copy" data-copy="${esc(UI.giftCode)}">${esc(t('copy'))}</button></p>` : ''}
     ${(st.gift_codes || []).length ? `<label class="x-label">کدهای موجود</label>` + st.gift_codes.map(gc => {
-        const it = gc.item_id ? itemById(gc.item_id) : null;
+        const gcItems = (gc.item_ids && gc.item_ids.length ? gc.item_ids
+          : (gc.item_id ? [gc.item_id] : []))
+          .map(id => { const it = itemById(id); return it ? itemName(it) : id; });
         const exp = gc.expires_at ? new Date(gc.expires_at * 1000).toLocaleString('fa-IR') : 'بدون انقضا';
         const parts = [gc.coins ? num(gc.coins) + ' 🪙' : '', gc.xp ? num(gc.xp) + ' ⭐' : '',
-          it ? itemName(it) : ''].filter(Boolean).join(' + ');
+          gcItems.length ? '🎁 ' + gcItems.join('، ') : ''].filter(Boolean).join(' + ');
         return `<div class="x-lbrow"><span class="grow small"><b class="ltr">${esc(gc.code)}</b> — ${esc(parts)}
           <span class="muted">• ${num(gc.used)}/${num(gc.max_uses)} نفر • تا ${esc(exp)}${gc.active ? '' : ' • 🚫 غیرفعال'}</span></span>
           <button class="chip" data-act="x-code-toggle" data-id="${esc(gc.code)}" data-on="${gc.active ? 0 : 1}">${gc.active ? 'غیرفعال' : 'فعال'}</button>
@@ -974,6 +1008,25 @@ async function handle(act, d, el) {
           o.style.display = !q || o.textContent.toLowerCase().includes(q) ? '' : 'none');
         return true;
       }
+      case 'x-giftitem-search': {
+        const q = (el ? el.value : '').trim().toLowerCase();
+        document.querySelectorAll('#x-giftitem-list .x-giftrow').forEach(r =>
+          r.style.display = !q || (r.dataset.name || '').includes(q) ? '' : 'none');
+        return true;
+      }
+      case 'x-giftitem-toggle': {
+        const id = d.id || '';
+        if (!id) return true;
+        UI.giftItems = UI.giftItems.includes(id)
+          ? UI.giftItems.filter(x => x !== id) : [...UI.giftItems, id];
+        refreshGiftItemPicker();
+        return true;
+      }
+      case 'x-giftitem-remove': {
+        UI.giftItems = UI.giftItems.filter(x => x !== (d.id || ''));
+        refreshGiftItemPicker();
+        return true;
+      }
       case 'x-sort': UI.sort = el ? el.value : ''; renderGrid(); return true;
       case 'x-board': UI.board = d.id || 'coins'; render(); return true;
       case 'x-goto': if (window.NOIR.go) window.NOIR.go(d.id || 'store'); return true;
@@ -1107,7 +1160,8 @@ async function handle(act, d, el) {
         if (r) {
           const c = r.coins ?? r.amount ?? (r.reward && r.reward.coins);
           const xpv = r.reward && r.reward.xp;
-          toast(c || xpv ? `🎟️ ${c ? '+' + num(c) + ' 🪙 ' : ''}${xpv ? '+' + num(xpv) + ' ⭐' : ''}` : t('redeemed'));
+          const nItems = (r.reward && r.reward.item_ids && r.reward.item_ids.length) || 0;
+          toast(c || xpv || nItems ? `🎟️ ${c ? '+' + num(c) + ' 🪙 ' : ''}${xpv ? '+' + num(xpv) + ' ⭐ ' : ''}${nItems ? '+' + num(nItems) + ' 🎁' : ''}` : t('redeemed'));
           flyCoins(el);
         }
         return true;
@@ -1172,10 +1226,11 @@ async function handle(act, d, el) {
           coins: Math.max(0, intVal('#x-adm-giftamt')),
           xp: Math.max(0, intVal('#x-adm-giftxp')),
           uses: Math.max(1, intVal('#x-adm-giftuses') || 1),
-          item_id: val('#x-adm-giftitem') || null,
+          item_ids: [...UI.giftItems],
+          item_id: UI.giftItems[0] || null,
           duration_hours: intVal('#x-adm-giftexp') || 0}, null);
         const code = r && (r.code || r.gift_code);
-        if (code) { UI.giftCode = String(code); render(); toast(`🎟️ ${UI.giftCode}`); }
+        if (code) { UI.giftCode = String(code); UI.giftItems = []; render(); toast(`🎟️ ${UI.giftCode}`); }
         else toast(t('codeMade'));
         return true;
       }

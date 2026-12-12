@@ -1,4 +1,4 @@
-/* NOIR board games: حکم / منچ / مار و پله / تخته‌نرد + offline quick games.
+/* NOIR board games: حکم / منچ / مار و پله / تخته‌نرد.
    Adapted from ~/workspace/noir-shop-test/shop-test.html (games section).
    Local vs-bot engines are the test-file engines; online rooms talk to
    /api/x/room/* and render through the SAME normalized-state renderers.
@@ -42,10 +42,6 @@ const BOARD_GAMES = [
   {id: 'backgammon', emo: '♟️', name: 'تخته‌نرد', counts: [2], def: 2,
    desc: 'تاس شروع، زدن مهره‌ی حریف و بیرون بردن هر ۱۵ مهره.'},
 ];
-const OFF_GAMES = [
-  ['memory', '🧠', 'حافظه'], ['reaction', '⚡', 'واکنش سریع'], ['guess', '🔢', 'حدس عدد'],
-  ['rps', '✊', 'سنگ‌کاغذ‌قیچی'], ['snake', '🐍', 'مار ساده'], ['dice', '🎲', 'تاس شانس'],
-];
 const gameDef = id => BOARD_GAMES.find(g => g.id === id);
 const SUITS = ['♠', '♥', '♦', '♣'];
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
@@ -70,7 +66,7 @@ const cardKey = c => { const [s, r] = normCard(c); return s + r; };
 const cardVal = c => RANKS.indexOf(normCard(c)[1]);
 
 /* ------------------------------------------------------------ module state */
-let cur = null;      /* {kind:'local'|'online'|'offline', game, count, mode,
+let cur = null;      /* {kind:'local'|'online', game, count, mode,
                         players:[{seat,name,kind,me}], mySeat, G, room, ...} */
 let gen = 0;         /* generation guard: restart/back cancels every timer */
 let pollTimer = null;
@@ -209,10 +205,6 @@ function arcadeHTML() {
       <button class="xg-btn primary xg-grow" data-act="xg-create" data-id="${g.id}">ساخت اتاق</button>
     </div>
   </div>`).join('');
-  const off = OFF_GAMES.map(([id, emo, name]) => `<div class="xg-card xg-gamecard">
-    <b>${emo} ${name}</b><p class="xg-small xg-muted" style="margin:4px 0 10px">بازی آفلاین (تک‌نفره)</p>
-    <button class="xg-btn primary block" data-act="xg-off" data-id="${id}">بازی کن</button>
-  </div>`).join('');
   return `<div class="xg-wrap">
     <div class="xg-head"><h2>🎮 بازی‌های تخته‌ای</h2><span class="xg-small xg-muted">حکم، منچ، مار و پله، تخته‌نرد</span></div>
     <div class="xg-card xg-gamecard">
@@ -225,8 +217,6 @@ function arcadeHTML() {
       <p class="xg-small xg-muted" style="margin:8px 0 0">با ربات همین‌جا بازی می‌کنی؛ آدم واقعی و ترکیبی اتاق آنلاین می‌سازه و لینک دعوت می‌گیری.</p>
     </div>
     ${cards}
-    <div class="xg-head"><h2>🕹️ بازی‌های سریع آفلاین</h2></div>
-    <div class="xg-gamegrid">${off}</div>
   </div>`;
 }
 
@@ -1501,180 +1491,10 @@ async function roomCall(path, body) {
 const sendAction = action => roomCall('/api/x/room/action',
   {code: cur.room.code, action});
 
-/* ============================================================ offline games
-   The test file's six quick games, full-screen, with restart + back. */
-function startOffline(id) {
-  stopTimers();
-  const def = OFF_GAMES.find(g => g[0] === id);
-  if (!def) return;
-  cur = {kind: 'offline', game: id, off: {}};
-  ({memory: offMemory, reaction: offReaction, guess: offGuess,
-    rps: offRps, snake: offSnake, dice: offDice}[id])();
-}
-function offView(body) {
-  const def = OFF_GAMES.find(g => g[0] === cur.game);
-  setView(def[1] + ' ' + def[2], body);
-}
-function offMemory() {
-  const em = ['🦊', '🐺', '🦉', '🐉', '👑', '💎', '🌙', '🔥'];
-  const o = cur.off = {cards: [...em, ...em].sort(() => Math.random() - .5),
-    open: [], done: new Set(), moves: 0, lock: false};
-  const draw = () => offView(
-    `<div class="xg-memgrid">${o.cards.map((c, i) =>
-      `<button class="xg-btn" data-act="xg-off-memory" data-i="${i}" style="font-size:20px;padding:12px 0">${o.done.has(i) || o.open.includes(i) ? c : '❓'}</button>`).join('')}</div>
-     <p class="xg-small xg-muted">حرکت‌ها: ${fa(o.moves)}${o.done.size === 16 ? ' • 🎉 همه رو پیدا کردی!' : ''}</p>`);
-  o.draw = draw; draw();
-}
-function offMemoryTap(i) {
-  const o = cur.off;
-  if (o.lock || o.done.has(i) || o.open.includes(i)) return;
-  o.open.push(i); sfx('tap');
-  if (o.open.length === 2) {
-    o.moves++;
-    if (o.cards[o.open[0]] === o.cards[o.open[1]]) {
-      o.done.add(o.open[0]); o.done.add(o.open[1]); o.open = [];
-      sfx('good');
-      if (o.done.size === 16) { confetti(); sfx('win'); haptic('success'); }
-    } else {
-      o.lock = true; o.draw();
-      later(() => { o.open = []; o.lock = false; o.draw(); }, 650);
-      return;
-    }
-  }
-  o.draw();
-}
-function offReaction() {
-  const o = cur.off = {state: 'wait', t0: 0, timer: null, msg: 'شروع — سبز که شد بزن'};
-  o.draw = () => offView(
-    `<button class="xg-btn primary block" data-act="xg-off-reaction" style="padding:26px 0;font-size:17px;min-height:96px">${esc(o.msg)}</button>`);
-  o.draw();
-}
-function offReactionTap() {
-  const o = cur.off;
-  if (o.state === 'wait') {
-    o.state = 'arm'; o.msg = '⏳… صبر کن'; o.draw();
-    o.timer = later(() => { o.state = 'go'; o.t0 = Date.now(); o.msg = '🟢 بزن!'; o.draw(); },
-      900 + Math.random() * 2200);
-  } else if (o.state === 'arm') {
-    clearTimeout(o.timer); o.state = 'wait'; o.msg = '😅 زود بود! دوباره'; o.draw(); sfx('bad');
-  } else if (o.state === 'go') {
-    const ms = Date.now() - o.t0;
-    o.state = 'wait';
-    o.msg = '⚡ ' + fa(ms) + ' میلی‌ثانیه — دوباره بزن';
-    o.draw(); sfx('good'); haptic('success');
-    if (ms < 300) confetti();
-  }
-}
-function offGuess() {
-  const o = cur.off = {target: 1 + rand(100), tries: 0, msg: ''};
-  o.draw = () => offView(
-    `<p class="xg-small">یه عدد بین ۱ تا ۱۰۰ حدس بزن</p>
-     <div class="xg-row"><input class="xg-input xg-grow" id="xg-guess-in" type="number" min="1" max="100"
-       inputmode="numeric" placeholder="؟" style="text-align:center">
-     <button class="xg-btn primary" data-act="xg-off-guess">حدس بزن</button></div>
-     <p class="xg-small xg-muted">${esc(o.msg)}</p>`);
-  o.draw();
-}
-function offGuessTap() {
-  const o = cur.off, el = $('#xg-guess-in');
-  const v = el ? +el.value : 0;
-  if (!v) return;
-  o.tries++;
-  if (v === o.target) {
-    o.msg = '🎉 درست بود! با ' + fa(o.tries) + ' حدس. یه عدد جدید انتخاب شد.';
-    o.target = 1 + rand(100); o.tries = 0;
-    confetti(); sfx('win'); haptic('success');
-  } else o.msg = v < o.target ? '⬆️ بزرگ‌تره' : '⬇️ کوچیک‌تره';
-  o.draw();
-}
-function offRps() {
-  const o = cur.off = {score: 0, msg: ''};
-  o.draw = () => offView(
-    `<div class="xg-row">${['✊', '✋', '✌️'].map((e, i) =>
-      `<button class="xg-btn" data-act="xg-off-rps" data-i="${i}" style="font-size:24px;flex:1;min-height:64px">${e}</button>`).join('')}</div>
-     <p class="xg-small xg-muted">${esc(o.msg)} امتیاز: ${fa(o.score)}</p>`);
-  o.draw();
-}
-function offRpsTap(meIdx) {
-  const o = cur.off, bot = rand(3), em = ['✊', '✋', '✌️'];
-  let m = em[meIdx] + ' در برابر ' + em[bot] + ' — ';
-  if (meIdx === bot) m += '🤝 مساوی';
-  else if ((meIdx - bot + 3) % 3 === 1) { o.score++; m += '🎉 بردی'; sfx('good'); }
-  else { m += '😅 باختی'; sfx('bad'); }
-  o.msg = m; o.draw();
-}
-function offSnake() {
-  const N = 12;
-  const o = cur.off = {N, snake: [[5, 5], [4, 5], [3, 5]], dir: [1, 0],
-    food: [8, 5], alive: true};
-  o.place = () => {
-    do { o.food = [rand(N), rand(N)]; }
-    while (o.snake.some(s => s[0] === o.food[0] && s[1] === o.food[1]));
-  };
-  o.draw = () => {
-    let cells = '';
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const isS = o.snake.some(s => s[0] === x && s[1] === y);
-      const isF = o.food[0] === x && o.food[1] === y;
-      cells += `<div class="xg-cell" ${isS ? 'style="background:#16a34a"' : ''}>${isF ? '🍎' : isS ? '🟩' : ''}</div>`;
-    }
-    offView(`<div class="xg-snakegrid">${cells}</div>
-      <p class="xg-small xg-muted">امتیاز: ${fa(o.snake.length - 3)}${o.alive ? '' : ' 💀 بازی تموم شد — شروع دوباره رو بزن'}</p>
-      <div class="xg-movebtns">
-        <button class="xg-btn" data-act="xg-off-snake-dir" data-d="0,-1">⬆️</button>
-        <button class="xg-btn" data-act="xg-off-snake-dir" data-d="-1,0">⬅️</button>
-        <button class="xg-btn" data-act="xg-off-snake-dir" data-d="1,0">➡️</button>
-        <button class="xg-btn" data-act="xg-off-snake-dir" data-d="0,1">⬇️</button>
-      </div>`);
-  };
-  o.step = () => {
-    if (!o.alive) return;
-    const head = [o.snake[0][0] + o.dir[0], o.snake[0][1] + o.dir[1]];
-    if (head[0] < 0 || head[1] < 0 || head[0] >= N || head[1] >= N ||
-        o.snake.some(s => s[0] === head[0] && s[1] === head[1])) {
-      o.alive = false; sfx('lose'); o.draw(); return;
-    }
-    o.snake.unshift(head);
-    if (head[0] === o.food[0] && head[1] === o.food[1]) { o.place(); sfx('pop'); }
-    else o.snake.pop();
-    o.draw();
-  };
-  o.draw();
-  every(o.step, 260);
-}
-function offDice() {
-  const o = cur.off = {round: 0, me: 0, bot: 0, msg: '', a: null, b: null};
-  o.draw = () => offView(
-    `<p class="xg-small">امتیاز: تو ${fa(o.me)} — ربات ${fa(o.bot)} (دور ${fa(o.round)} از ۵)</p>
-     <div class="xg-row" style="justify-content:center;gap:18px;margin:14px 0">
-       <span style="text-align:center">${dieHTML(o.a || 1)}<div class="xg-small xg-muted">تو</div></span>
-       <span style="text-align:center">${dieHTML(o.b || 1)}<div class="xg-small xg-muted">ربات</div></span>
-     </div>
-     <button class="xg-btn primary block" data-act="xg-off-dice">🎲 تاس بنداز</button>
-     <p class="xg-small xg-muted">${esc(o.msg)}</p>`);
-  o.draw();
-}
-function offDiceTap() {
-  const o = cur.off;
-  o.a = 1 + rand(6); o.b = 1 + rand(6); o.round++;
-  if (o.a > o.b) o.me++; else if (o.b > o.a) o.bot++;
-  let msg = '🎲 ' + fa(o.a) + ' در برابر ' + fa(o.b);
-  if (o.round >= 5) {
-    if (o.me > o.bot) { msg += ' 🎉 بردی!'; confetti(); sfx('win'); }
-    else if (o.bot > o.me) { msg += ' 😅 ربات برد'; sfx('lose'); }
-    else msg += ' 🤝 مساوی';
-    o.round = 0; o.me = 0; o.bot = 0;
-  }
-  o.msg = msg; o.draw();
-  tumbleDice(o.a, o.a === 6, 0);
-  later(() => tumbleDice(o.b, o.b === 6, 1), 140);
-}
-
 /* ============================================================ open / close */
 function open(gameId, opts) {
   opts = opts || {};
-  const id = String(gameId || '').replace(/^off-/, '');
-  if (OFF_GAMES.some(g => g[0] === id) && !gameDef(id)) { startOffline(id); return; }
+  const id = String(gameId || '');
   const def = gameDef(id);
   if (!def) { toast('این بازی پیدا نشد.'); return; }
   const count = def.counts.includes(+opts.count) ? +opts.count : def.def;
@@ -1696,7 +1516,6 @@ async function close() {
 }
 async function restart() {
   if (!cur) return;
-  if (cur.kind === 'offline') { startOffline(cur.game); return; }
   if (cur.kind === 'local') { startLocal(cur.game, cur.count); return; }
   /* online: no restart endpoint in the contract — leave and open a fresh
      room with the same settings */
@@ -1730,7 +1549,6 @@ async function handle(act, d, el) {
       joinOnline(code);
       return;
     }
-    case 'off': startOffline(d.id); window.scrollTo(0, 0); return;
     case 'back': close(); return;
     case 'restart': restart(); return;
     case 'copy-invite': {
@@ -1833,18 +1651,6 @@ async function handle(act, d, el) {
       }
       return;
     }
-    case 'off-memory': offMemoryTap(+d.i); return;
-    case 'off-reaction': offReactionTap(); return;
-    case 'off-guess': offGuessTap(); return;
-    case 'off-rps': offRpsTap(+d.i); return;
-    case 'off-snake-dir': {
-      const dir = String(d.d || '').split(',').map(Number);
-      if (cur && cur.off && dir.length === 2 &&
-          (dir[0] !== -cur.off.dir[0] || dir[1] !== -cur.off.dir[1]))
-        cur.off.dir = dir;
-      return;
-    }
-    case 'off-dice': offDiceTap(); return;
   }
 }
 function bgMove(m) {

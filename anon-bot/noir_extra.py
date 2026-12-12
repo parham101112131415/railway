@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS noir_gift_codes (
     uses_left INTEGER NOT NULL DEFAULT 1, created_by INTEGER, ts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS noir_gift_redeemed (
     code TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(code, user_id));
+CREATE TABLE IF NOT EXISTS noir_gift_code_items (
+    code TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY(code, item_id));
 CREATE TABLE IF NOT EXISTS noir_limited (
     item_id TEXT PRIMARY KEY, stock INTEGER NOT NULL DEFAULT 0, ends_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS noir_limited_bought (
@@ -118,6 +120,17 @@ def _ddl(con) -> None:
                      ("reason", "reason TEXT NOT NULL DEFAULT ''")):
         if col not in cols:
             con.execute(f"ALTER TABLE blocked ADD COLUMN {ddl}")
+
+
+def _gift_code_items(con, row) -> list:
+    """All item ids in a gift code: new multi-item table first, falling back
+    to the legacy single item_id column (old codes / rollback)."""
+    ids = [r["item_id"] for r in con.execute(
+        "SELECT item_id FROM noir_gift_code_items WHERE code=? ORDER BY rowid",
+        (row["code"],))]
+    if not ids and row["item_id"]:
+        ids = [row["item_id"]]
+    return ids
 
 
 # ---------------------------------------------------------------- catalog
@@ -531,6 +544,7 @@ def _state(con, uid, now: float) -> dict:
         "stats": stats,
         "gift_codes": ([{
             "code": r["code"], "coins": r["coins"], "xp": r["xp"], "item_id": r["item_id"],
+            "item_ids": _gift_code_items(con, r),
             "uses_left": r["uses_left"], "max_uses": r["max_uses"] or r["uses_left"],
             "used": max(0, (r["max_uses"] or r["uses_left"]) - r["uses_left"]),
             "expires_at": r["expires_at"], "active": bool(r["active"]), "ts": r["ts"],
@@ -795,11 +809,13 @@ def redeem(user: dict, code: str, now: float | None = None) -> dict:
         if con.execute("SELECT 1 FROM noir_gift_redeemed WHERE code=? AND user_id=?",
                        (code, uid)).fetchone():
             raise ApiError(409, "این کد رو قبلاً استفاده کردی.")
-        item = None
-        if row["item_id"]:
-            item = _catalog(con).get(row["item_id"])
-            if item and row["item_id"] in _owned(con, uid) and not row["coins"] and not row["xp"]:
-                raise ApiError(409, "آیتم این کد رو داری.")
+        catalog = _catalog(con)
+        item_ids = _gift_code_items(con, row)
+        items = [catalog[i] for i in item_ids if i in catalog]
+        owned = _owned(con, uid)
+        if items and all(i["id"] in owned for i in items) \
+                and not row["coins"] and not row["xp"]:
+            raise ApiError(409, "آیتم‌های این کد رو داری.")
         con.execute("INSERT INTO noir_gift_redeemed(code, user_id) VALUES(?,?)", (code, uid))
         cur = con.execute("UPDATE noir_gift_codes SET uses_left=uses_left-1 "
                           "WHERE code=? AND uses_left>0", (code,))
@@ -809,16 +825,23 @@ def redeem(user: dict, code: str, now: float | None = None) -> dict:
             _grant_coins(con, uid, row["coins"])
         if row["xp"]:
             con.execute("UPDATE users SET xp=xp+? WHERE user_id=?", (row["xp"], uid))
-        if item and row["item_id"] not in _owned(con, uid):
+        granted = []
+        for item in items:
+            if item["id"] in _owned(con, uid):
+                continue  # already owned: skip gracefully, use still consumed
             try:
-                _grant_any_item(con, uid, item, now, _catalog(con))
+                _grant_any_item(con, uid, item, now, catalog)
+                granted.append(item["id"])
             except ApiError:
-                if not row["coins"] and not row["xp"]:
+                if not row["coins"] and not row["xp"] and not granted \
+                        and item is items[-1]:
                     raise
         _history(con, uid, "redeem", code, row["coins"] or 0, now)
         check_achievements(con, uid, now)
         return {"profile": core.snapshot(con, uid, now), "state": _state(con, uid, now),
-                "reward": {"coins": row["coins"] or 0, "xp": row["xp"] or 0, "item_id": row["item_id"]}}
+                "reward": {"coins": row["coins"] or 0, "xp": row["xp"] or 0,
+                           "item_id": item_ids[0] if item_ids else None,
+                           "item_ids": item_ids, "granted_item_ids": granted}}
 
 
 # ---------------------------------------------------------------- wheel / auction / referral
@@ -956,10 +979,23 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
             coins = _int(body.get("coins", 0), 0, 1_000_000_000, "مبلغ کد نامعتبره.")
             xp = _int(body.get("xp", 0), 0, 1_000_000_000, "امتیاز کد نامعتبره.")
             uses = _int(body.get("uses", 1), 1, 100_000, "تعداد استفاده نامعتبره.")
-            item_id = body.get("item_id") or None
-            if item_id and item_id not in catalog:
-                raise ApiError(404, "این آیتم وجود نداره.")
-            if not coins and not xp and not item_id:
+            raw_ids = body.get("item_ids")
+            if raw_ids is None:
+                raw_ids = [body.get("item_id")] if body.get("item_id") else []
+            if not isinstance(raw_ids, list):
+                raise ApiError(400, "لیست آیتم‌های کد نامعتبره.")
+            item_ids = []
+            for iid in raw_ids:
+                iid = str(iid or "").strip()
+                if iid and iid not in item_ids:
+                    item_ids.append(iid)
+            if len(item_ids) > 50:
+                raise ApiError(400, "حداکثر ۵۰ آیتم توی یه کد می‌شه گذاشت.")
+            for iid in item_ids:
+                if iid not in catalog:
+                    raise ApiError(404, "این آیتم وجود نداره.")
+            item_id = item_ids[0] if item_ids else None
+            if not coins and not xp and not item_ids:
                 raise ApiError(400, "کد باید سکه، امتیاز یا آیتم داشته باشه.")
             expires_at = 0
             if body.get("expires_at"):
@@ -983,7 +1019,11 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
             con.execute("INSERT INTO noir_gift_codes(code, coins, item_id, uses_left, created_by, ts, xp, max_uses, expires_at, active) "
                         "VALUES(?,?,?,?,?,?,?,?,?,1)",
                         (code, coins, item_id, uses, uid, int(now), xp, uses, expires_at))
+            for iid in item_ids:
+                con.execute("INSERT OR IGNORE INTO noir_gift_code_items(code, item_id) "
+                            "VALUES(?,?)", (code, iid))
             out["code"] = code
+            out["item_ids"] = item_ids
         elif action in ("gift_code_toggle", "gift_code_delete"):
             code = str(body.get("code") or "").strip().upper()
             if not con.execute("SELECT 1 FROM noir_gift_codes WHERE code=?", (code,)).fetchone():
@@ -991,6 +1031,7 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
             if action == "gift_code_delete":
                 con.execute("DELETE FROM noir_gift_codes WHERE code=?", (code,))
                 con.execute("DELETE FROM noir_gift_redeemed WHERE code=?", (code,))
+                con.execute("DELETE FROM noir_gift_code_items WHERE code=?", (code,))
             else:
                 con.execute("UPDATE noir_gift_codes SET active=? WHERE code=?",
                             (1 if body.get("on") else 0, code))
