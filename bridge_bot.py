@@ -8741,6 +8741,25 @@ def _fullaudio_transcript_queries(text):
     return out[:4]
 
 
+def _fullaudio_expand_queries(queries):
+    """برای عبارت‌های فارسی، نسخه‌ی «میم» و «کاور» هم اضافه کن.
+
+    درس ۲۰۲۶-۱۲-۱۳ (ریلز سلطان قلبم): صدا اجرای دکتر استاپ بود،
+    نه عارف؛ جستجوی معمولی فقط نسخه‌های عارف/احمد ظاهر رو می‌آورد
+    و همه‌شون کرومای زیر ۰٫۹۰ داشتن، ولی «سلطان قلبم تو هستی میم»
+    خودِ منبع رو آورد (کروما ۰٫۹۷). صداهای میم و کاورهای
+    هوش‌مصنوعی با اسم آهنگِ اصلی پیدا نمی‌شن؛ باید با برچسب
+    خودشون گشت. وریفای کروما همچنان تنها داور ارساله."""
+    out = list(queries or [])
+    for q in list(out):
+        if any("\u0600" <= c <= "\u06ff" for c in q):
+            for suffix in ("میم", "کاور"):
+                v = f"{q} {suffix}"
+                if v not in out:
+                    out.append(v)
+    return out
+
+
 def _fullaudio_tiktok_search_sync(q, count=10):
     """جستجوی تیک‌تاک (tikwm): برای هر ویدیو هم صدای خودِ اون پست
     (music play — یعنی کامل‌ترین نسخه‌ی صدا همون‌جا) و هم لینک پخش
@@ -8799,11 +8818,14 @@ async def _fullaudio_search_all(queries):
         seen.add(k)
         entries.append(n)
 
-    for q in (queries or [])[:4]:
+    for q in (queries or [])[:6]:
+        # عبارت‌های «میم/کاور» فقط یوتیوب: منبع میم اونجاست و
+        # گشتنشون توی ساندکلاد/تیک‌تاک/وب فقط وقت می‌گیره.
+        _variant = q.endswith((" میم", " کاور"))
         # یوتیوب: اول innertube (سریع)، اگه خالی بود yt-dlp.
         # فقط نسخه‌ی صوتی مد نظره (دستور پرهام): یه دور هم با پسوند
         # audio می‌گردیم تا ترکِ صوتی بالاتر از ویدیوهای تصویری بیاد.
-        for qq in (q, f"{q} audio"):
+        for qq in ((q,) if _variant else (q, f"{q} audio")):
             try:
                 fast = await asyncio.to_thread(_yt_innertube_search, qq, 20)
             except Exception:
@@ -8814,6 +8836,8 @@ async def _fullaudio_search_all(queries):
             else:
                 for e in await _fullaudio_ytsearch(qq, 10):
                     _add(e, "youtube")
+        if _variant:
+            continue
         # ساندکلاد (کاملاً صوتی)
         for e in await _fullaudio_scsearch(q, 10):
             _add(e, "soundcloud")
@@ -8847,7 +8871,10 @@ async def _fullaudio_pick_best(entries, vref):
             continue
         cands.append(e)
     scored = []
-    for e in cands[:10]:
+    # ۱۶ تا، نه ۱۰ تا: منبعِ میم به‌خاطر رتبه‌ی «صوتی بودن» ته
+    # لیست می‌افته و با سقف ۱۰ اصلاً به وریفای نمی‌رسید (درس
+    # دکتر استاپ ۲۰۲۶-۱۲-۱۳)؛ کروما داور نهاییه، نه رتبه.
+    for e in cands[:16]:
         url = e.get("url")
         if not url:
             continue
@@ -8971,10 +8998,14 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         # زبانِ خودکار (خط لاتین) و یه بار فارسی (خط فارسی) — و با
         # تکه‌های متمایزِ همون حرف‌ها توی یوتیوب/ساندکلاد/تیک‌تاک/وب
         # می‌گردیم. صداهای میم و دوبله‌های کمدی اسم ندارن ولی حرف دارن.
-        if not search_query:
+        # تشخیصِ تک‌موتوره (confident=False) هم کافی نیست: شزام
+        # روی ریلز دکتر استاپ فقط بیت پس‌زمینه رو شناخت
+        # (daniel.mp3) و لِین متن اصلاً اجرا نشد. وقتی تشخیص
+        # قطعی نیست، حرف‌های خود صدا هم باید عبارت جستجو بشن.
+        if not search_query or not confident:
             await _status(
-                "🎧 اسم این صدا توی هیچ دیتابیسی نیست — دارم حرف‌های "
-                "خودِ صدا رو پیاده می‌کنم تا از روی خودِ حرفاش پیداش کنم...")
+                "🎧 تشخیص قطعی نیست — دارم حرف‌های خودِ صدا رو هم "
+                "پیاده می‌کنم تا از روی خودِ حرفاش پیداش کنم...")
             for _lang in (None, "fa"):
                 try:
                     _segs = await _groq_transcribe(audio_path, language=_lang)
@@ -8996,6 +9027,9 @@ async def execute_ig_full_audio(update, ctx, url, inf):
                 "🎵 از هیچ‌کدوم از موتورهای تشخیص نتونستم اسم این صدا رو پیدا کنم، پس چیزی برای جستجو ندارم.\n\n"
                 "اگه یه تکه از شعرش رو یادته بفرست تا از روی اون پیداش کنم 🔍")
             return False
+
+        # عبارت‌های میم/کاور برای صداهای میم و کاور هوش‌مصنوعی
+        queries = _fullaudio_expand_queries(queries)
 
         # ۳) جستجوی کاندیدا — یوتیوب + ساندکلاد + وب
         entries = await _fullaudio_search_all(queries)
