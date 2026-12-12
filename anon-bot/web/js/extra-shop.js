@@ -286,9 +286,9 @@ function absorb(r) {
   applyPrefs();
 }
 
-async function load() {
+async function load(fresh) {
   if (window.NOIR && window.NOIR.demo && window.NOIR.demo()) return null;
-  const s = await window.NOIR.api('/api/x/state');
+  const s = await window.NOIR.api('/api/x/state' + (fresh ? '?fresh=1' : ''));
   setState(s);
   return NOIRX.state;
 }

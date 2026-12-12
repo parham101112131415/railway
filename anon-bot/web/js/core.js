@@ -118,7 +118,11 @@ async function api(path, method = 'GET', body) {
   }
   let j = {};
   try { j = await r.json(); } catch { /* not json */ }
-  if (!r.ok) throw Object.assign(new Error(typeof j.detail === 'string' ? j.detail : 'خطا در ارتباط با سرور'), {status: r.status});
+  if (!r.ok) {
+    const detail = typeof j.detail === 'string' ? j.detail : 'خطا در ارتباط با سرور';
+    throw Object.assign(new Error(detail.replace(/^join_required:\s*/, '')),
+      {status: r.status, code: j.code || '', channels: j.channels || []});
+  }
   return j;
 }
 
@@ -700,6 +704,7 @@ document.addEventListener('click', async e => {
     case 'again': closeSheet(); setTimeout(startGame, 120); break;
     case 'open-link': if (tg && /t\.me\//.test(d.url) && tg.openTelegramLink) tg.openTelegramLink(d.url); else if (tg && tg.openLink) tg.openLink(d.url); else window.open(d.url, '_blank', 'noopener'); break;
     case 'close-app': if (tg) tg.close(); break;
+    case 'join-retry': await loadApp(true); break;
     case 'toggle': S[d.k] = !S[d.k]; save(d.k, S[d.k]); render(); if (d.k === 'sound' && S.sound) sfx('good'); break;
     case 'claim-daily': if (demo) return needLogin();
       { const r = await act(() => api('/api/daily/claim', 'POST'), r => `+${fa(r.reward.coins)} سکه و ${fa(r.reward.xp)} امتیاز گرفتی`); if (r) { setMe(r); haptic('success'); sfx('coin'); render(); } } break;
@@ -758,6 +763,42 @@ function css(id, text) {
   const el = document.createElement('style'); el.id = 'css-' + id; el.textContent = text; document.head.append(el);
 }
 
+/* Forced channel membership (عضویت اجباری): server answers 403
+   code=join_required with the missing channels; show a join screen
+   instead of the app until membership verifies. */
+function showJoinScreen(e) {
+  const chans = (e && e.channels && e.channels.length) ? e.channels : [];
+  const btns = chans.filter(c => c.url).map(c =>
+    `<button class="btn primary block" style="margin-top:10px" data-act="open-link" data-url="${esc(c.url)}">📢 عضویت در ${esc(c.username ? '@' + c.username : 'کانال')}</button>`).join('');
+  $('#tabbar').innerHTML = '';
+  $('#view').innerHTML = `<section><div class="empty" style="font-size:17px;line-height:2">📢<br><b>عضویت در کانال اجباریه</b><br><span class="small muted">برای استفاده از مینی‌اپ اول باید عضو کانال بشی.<br>بعد از عضویت، دکمه‌ی زیر رو بزن.</span>${btns}<button class="btn block" style="margin-top:14px" data-act="join-retry">✅ عضو شدم، دوباره چک کن</button></div></section>`;
+}
+
+async function loadApp(fresh) {
+  render();
+  try { S.cfg = await api('/api/config'); }
+  catch (e) { $('#view').innerHTML = `<section><div class="empty">${esc(e.message)}</div></section>`; return; }
+  if (demo) setMe(guestMe());
+  else {
+    try { setMe(await api('/api/me' + (fresh ? '?fresh=1' : ''))); }
+    catch (e) {
+      if (e.code === 'join_required') { showJoinScreen(e); return; }
+      $('#view').innerHTML = e.status === 503
+        ? `<section><div class="empty" style="font-size:17px;line-height:2">🔧<br><b>مینی‌اپ در حال تعمیراته</b><br><span class="small muted">کمی بعد دوباره سر بزن.</span></div></section>`
+        : `<section><div class="empty">${esc(e.message)}</div></section>`;
+      return;
+    }
+  }
+  if (!demo && window.NOIRX) {
+    try { await window.NOIRX.load(fresh); }
+    catch (e) {
+      if (e && e.code === 'join_required') { showJoinScreen(e); return; }
+      console.warn('NOIRX load', e);
+    }
+  }
+  render();
+}
+
 async function boot() {
   if (tg) {
     try { tg.ready(); tg.expand(); tg.onEvent && tg.onEvent('viewportChanged', () => tg.expand()); tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); tg.setBottomBarColor && tg.setBottomBarColor('#07060c'); } catch { /* old client */ }
@@ -770,21 +811,7 @@ async function boot() {
   }
   initData = extractInitData();
   demo = !initData;
-  render();
-  try { S.cfg = await api('/api/config'); }
-  catch (e) { $('#view').innerHTML = `<section><div class="empty">${esc(e.message)}</div></section>`; return; }
-  if (demo) setMe(guestMe());
-  else {
-    try { setMe(await api('/api/me')); }
-    catch (e) {
-      $('#view').innerHTML = e.status === 503
-        ? `<section><div class="empty" style="font-size:17px;line-height:2">🔧<br><b>مینی‌اپ در حال تعمیراته</b><br><span class="small muted">کمی بعد دوباره سر بزن.</span></div></section>`
-        : `<section><div class="empty">${esc(e.message)}</div></section>`;
-      return;
-    }
-  }
-  if (!demo && window.NOIRX) { try { await window.NOIRX.load(); } catch (e) { console.warn('NOIRX load', e); } }
-  render();
+  await loadApp(false);
 }
 
 window.NOIR = {registerGame, css, boot, fa, esc, clamp, rand, pick, S, api, toast, render, go, setMe, avatarSVG, avatar, haptic, sfx, sheet, closeSheet, demo: () => demo, act, needLogin};

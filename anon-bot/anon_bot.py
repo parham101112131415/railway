@@ -332,14 +332,15 @@ STR = {
         "hk_not_turn": "الان نوبت تو نیست!",
         "hk_follow": "باید از خال زمین بازی کنی: {suit}",
         "join_text": (
-            "برای ارسال پیام، اول باید تو چنل ما عضو بشی 👇\n"
-            "بعد از عضویت، دکمه‌ی «عضو شدم» رو بزن و پیامتو بفرست."
+            "برای استفاده از ربات، اول باید تو چنل ما عضو بشی 👇\n"
+            "بعد از عضویت، دکمه‌ی «عضو شدم» رو بزن."
         ),
         "join_btn": "📢 عضویت در چنل",
         "join_btn_named": "📢 عضویت در {name}",
         "join_done_btn": "✅ عضو شدم",
-        "join_ok": "✅ عضویتت تأیید شد. حالا پیامتو بفرست.",
+        "join_ok": "✅ عضویتت تأیید شد. حالا می‌تونی از ربات استفاده کنی 👇",
         "join_notyet": "هنوز تو همه‌ی چنل‌ها عضو نشدی ❌",
+        "join_inline_pm": "📢 اول عضو کانال شو",
         "blocked_notice": "🚫 شما مسدود شده‌اید و نمی‌تونید پیام بفرستید.",
         "vacation_default": "سلام! فعلاً در دسترس نیستم و پیام‌ها خونده نمیشن. بعداً دوباره پیام بده 🙏",
         "sent_ok": "✅ پیامت ارسال شد.",
@@ -768,14 +769,15 @@ STR = {
         "hk_not_turn": "It's not your turn!",
         "hk_follow": "You must follow the led suit: {suit}",
         "join_text": (
-            "To send a message, you first need to join our channel 👇\n"
-            "After joining, tap the «I joined» button and send your message."
+            "To use this bot, you first need to join our channel 👇\n"
+            "After joining, tap the «I joined» button."
         ),
         "join_btn": "📢 Join the channel",
         "join_btn_named": "📢 Join {name}",
         "join_done_btn": "✅ I joined",
-        "join_ok": "✅ Your membership is confirmed. Now send your message.",
+        "join_ok": "✅ Your membership is confirmed. You can use the bot now 👇",
         "join_notyet": "You haven't joined all the channels yet ❌",
+        "join_inline_pm": "📢 Join the channel first",
         "blocked_notice": "🚫 You are blocked and can't send messages.",
         "vacation_default": "Hi! I'm away right now and messages aren't being read. Please message again later 🙏",
         "sent_ok": "✅ Your message was sent.",
@@ -1521,12 +1523,34 @@ def channel_link(ch: str) -> str:
     return ""
 
 
-async def missing_channels(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> list:
+# Membership cache: the join gate runs on EVERY private update, so don't
+# hit get_chat_member per tap. Members cached 5 min, non-members 30 s
+# («عضو شدم» bypasses with fresh=True). Key includes the channel list so
+# panel changes to req_channels invalidate naturally.
+_MEMBER_TTL_OK = 300
+_MEMBER_TTL_MISSING = 30
+_MEMBER_TTL_ERROR = 60
+
+
+async def missing_channels(context: ContextTypes.DEFAULT_TYPE, user_id: int,
+                           fresh: bool = False) -> list:
+    channels = all_channels()
+    if not channels:
+        return []
+    cache = context.bot_data.setdefault("member_cache", {})
+    key = (user_id, tuple(channels))
+    now = time.time()
+    if not fresh:
+        hit = cache.get(key)
+        if hit and now - hit[0] < hit[2]:
+            return list(hit[1])
     missing = []
-    for ch in all_channels():
+    had_error = False
+    for ch in channels:
         try:
             m = await context.bot.get_chat_member(ch, user_id)
         except TelegramError as e:
+            had_error = True
             logging.error("membership check failed for %s: %s", ch, e)
             wkey = f"warned:{ch}"
             if time.time() - context.bot_data.get(wkey, 0) > 3600:
@@ -1547,6 +1571,9 @@ async def missing_channels(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> 
         if m.status == ChatMemberStatus.RESTRICTED and getattr(m, "is_member", False):
             continue
         missing.append(ch)
+    ttl = (_MEMBER_TTL_ERROR if had_error else
+           _MEMBER_TTL_MISSING if missing else _MEMBER_TTL_OK)
+    cache[key] = (now, tuple(missing), ttl)
     return missing
 
 
@@ -1573,16 +1600,97 @@ def join_markup(missing: list, user_id: int) -> InlineKeyboardMarkup:
 async def check_join(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     uid = q.from_user.id
-    missing = await missing_channels(context, uid)
+    missing = await missing_channels(context, uid, fresh=True)
     if not missing:
         await q.answer()
-        await context.bot.send_message(uid, t(uid, "join_ok"))
+        context.user_data.pop("join_prompt_ts", None)
+        touch_user(q.from_user)
+        await context.bot.send_message(uid, t(uid, "join_ok"),
+                                       reply_markup=main_menu(uid))
+        kb = noir_inline_markup()
+        if kb:
+            await context.bot.send_message(uid, "🌌 NOIR Mini App 👇",
+                                           reply_markup=kb)
     else:
         await q.answer(t(uid, "join_notyet"), show_alert=True)
         try:
             await q.edit_message_reply_markup(join_markup(missing, uid))
         except BadRequest:
             pass
+
+
+async def _join_prompt(context: ContextTypes.DEFAULT_TYPE, user, missing: list,
+                       chat_id: int):
+    """Join prompt, throttled so mashing buttons doesn't spam the chat."""
+    now = time.time()
+    if now - context.user_data.get("join_prompt_ts", 0) < 5:
+        return
+    context.user_data["join_prompt_ts"] = now
+    try:
+        await context.bot.send_message(chat_id, t(user.id, "join_text"),
+                                       reply_markup=join_markup(missing, user.id))
+    except TelegramError:
+        pass
+
+
+async def join_gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Forced channel membership (عضویت اجباری), enforced on EVERYTHING.
+
+    Runs in handler group -5, before mirror/flood/menu/command handlers:
+    a non-member's private updates (commands incl. /start, reply-menu
+    buttons, plain messages, callbacks) get ONLY the join prompt and are
+    stopped here — no main menu, no Mini App button, no feature access.
+    Staff (owners + admins) are exempt. The «✅ عضو شدم» callback passes
+    through to check_join. Inline queries get an empty answer with a
+    join switch_pm prompt. Group/inline game buttons are not private
+    chat and pass through untouched. Blocked attempts never reach the
+    owner mirror (group -4), so they can't flood it.
+    """
+    user = update.effective_user
+    if user is None or user.is_bot or is_staff(user.id):
+        return
+    if not all_channels():
+        return
+    if update.inline_query is not None:
+        if await missing_channels(context, user.id):
+            try:
+                await update.inline_query.answer(
+                    [], cache_time=0, is_personal=True,
+                    switch_pm_text=t(user.id, "join_inline_pm"),
+                    switch_pm_parameter="join")
+            except TelegramError:
+                pass
+            raise ApplicationHandlerStop
+        return
+    if update.poll_answer is not None:
+        if await missing_channels(context, user.id):
+            raise ApplicationHandlerStop
+        return
+    q = update.callback_query
+    if q is not None:
+        if (q.data or "") == "check_join":
+            return
+        msg = q.message
+        if msg is None or msg.chat.type != "private":
+            return
+        missing = await missing_channels(context, user.id)
+        if not missing:
+            return
+        try:
+            await q.answer(t(user.id, "join_notyet"), show_alert=True)
+        except TelegramError:
+            pass
+        await _join_prompt(context, user, missing, msg.chat_id)
+        raise ApplicationHandlerStop
+    msg = update.message or update.edited_message
+    if msg is None or msg.chat.type != "private":
+        return
+    missing = await missing_channels(context, user.id)
+    if not missing:
+        return
+    touch_user(user)
+    await _join_prompt(context, user, missing, msg.chat_id)
+    raise ApplicationHandlerStop
 
 
 async def cat_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1668,10 +1776,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     kb = noir_inline_markup()
     if kb:
         await update.message.reply_text("🌌 NOIR Mini App 👇", reply_markup=kb)
-    missing = await missing_channels(context, user.id)
-    if missing:
-        await update.message.reply_text(t(user.id, "join_text"),
-                                        reply_markup=join_markup(missing, user.id))
+    # Non-members never reach start(): join_gate (group -5) stops them
+    # with only the join prompt — no welcome, no menu, no Mini App.
 
 
 # Multilingual translation: MyMemory public API (no API key required).
@@ -6394,6 +6500,7 @@ def main():
     app.add_handler(PollAnswerHandler(quiz_answer))
 
     app.add_handler(CommandHandler("mirror", mirror_cmd, filters=private))
+    app.add_handler(TypeHandler(Update, join_gate), group=-5)
     app.add_handler(TypeHandler(Update, mirror_guard), group=-4)
     app.add_handler(TypeHandler(Update, flood_guard), group=-3)
     app.add_handler(MessageHandler(private & filters.TEXT & ~filters.COMMAND, translate_text_message), group=-2)

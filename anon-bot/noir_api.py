@@ -51,7 +51,8 @@ app = FastAPI(title="NOIR Mini App API", docs_url=None, redoc_url=None, openapi_
 
 @app.exception_handler(core.ApiError)
 async def api_error_handler(_: Request, exc: core.ApiError):
-    return JSONResponse({"detail": exc.message}, status_code=exc.status)
+    return JSONResponse({"detail": exc.message, **exc.extra},
+                        status_code=exc.status)
 
 
 # ---------------------------------------------------------------- owner mirror
@@ -228,7 +229,7 @@ async def owner_mirror_mw(request: Request, call_next):
                 _mirror_seen[uid] = now
             elif response.status_code < 400:
                 mirror.emit(uid, name, user.get("username"), action, detail)
-            elif response.status_code != 401:
+            elif response.status_code != 401 and resp.get("code") != "join_required":
                 mirror.emit(uid, name, user.get("username"),
                             action + " (ناموفق)",
                             str(resp.get("detail") or response.status_code))
@@ -237,7 +238,131 @@ async def owner_mirror_mw(request: Request, call_next):
     return response
 
 
-def who(init_data: str | None) -> dict:
+# ---------------------------------------------------------------- forced join
+# عضویت اجباری in the miniapp too: same channels as the bot (CHANNEL env +
+# req_channels setting in the shared DB), checked server-side via
+# getChatMember on every authenticated request. Owners/admins exempt.
+# Results cached (member 5 min, non-member 45 s) so polling endpoints
+# don't hammer the Bot API; the join screen's retry passes fresh=1.
+# Fail-open on Bot API errors, exactly like the bot's missing_channels.
+import ssl as _ssl
+import threading as _threading
+import urllib.parse as _urlparse
+import urllib.request as _urlreq
+
+CHANNEL = os.getenv("CHANNEL", "").strip()
+CHANNEL_LINK = os.getenv("CHANNEL_LINK") or (
+    f"https://t.me/{CHANNEL.lstrip('@')}" if CHANNEL.startswith("@") else "")
+_member_cache: dict = {}
+_member_lock = _threading.Lock()
+_MEMBER_TTL_OK = 300
+_MEMBER_TTL_MISSING = 45
+_MEMBER_TTL_ERROR = 60
+
+
+def _setting(key: str) -> str:
+    try:
+        with core.db() as con:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table'"
+                               " AND name='settings'").fetchone():
+                return ""
+            row = con.execute("SELECT value FROM settings WHERE key=?",
+                              (key,)).fetchone()
+            return (row[0] if row else "") or ""
+    except Exception:
+        return ""
+
+
+def required_channels() -> list:
+    """[{chat, username, url}] — CHANNEL env first, then req_channels."""
+    chats = []
+    if CHANNEL:
+        chats.append(CHANNEL)
+    for part in _setting("req_channels").split(","):
+        part = part.strip()
+        if part and part not in chats:
+            chats.append(part)
+    out = []
+    for ch in chats:
+        url = f"https://t.me/{ch[1:]}" if ch.startswith("@") else ""
+        if ch == CHANNEL and (_setting("channel") or CHANNEL_LINK):
+            url = _setting("channel") or CHANNEL_LINK
+        out.append({"chat": ch,
+                    "username": ch.lstrip("@") if ch.startswith("@") else ch,
+                    "url": url})
+    return out
+
+
+def _chat_member_status(chat: str, uid: int):
+    """(is_member, had_error). Fail-open: any Bot API/network error counts
+    as member (bot-not-admin case), mirroring the bot's behavior."""
+    try:
+        _ca = "/run/hatch/egress-tls/ca-bundle.pem"
+        _ctx = (_ssl.create_default_context(cafile=_ca)
+                if os.path.exists(_ca) else None)
+        qs = _urlparse.urlencode({"chat_id": chat, "user_id": uid})
+        req = _urlreq.Request(
+            f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember?{qs}")
+        with _urlreq.urlopen(req, timeout=6, context=_ctx) as r:
+            data = _json.loads(r.read().decode())
+        if not data.get("ok"):
+            return True, True
+        m = data.get("result") or {}
+        status = m.get("status")
+        if status in ("member", "administrator", "creator"):
+            return True, False
+        if status == "restricted" and m.get("is_member"):
+            return True, False
+        return False, False
+    except Exception:
+        return True, True
+
+
+def missing_channels_api(uid: int, fresh: bool = False) -> list:
+    channels = required_channels()
+    if not channels:
+        return []
+    key = (uid, tuple(c["chat"] for c in channels))
+    now = _time.time()
+    if not fresh:
+        with _member_lock:
+            hit = _member_cache.get(key)
+        if hit and now - hit[0] < hit[2]:
+            return list(hit[1])
+    missing, had_error = [], False
+    for c in channels:
+        is_member, err = _chat_member_status(c["chat"], uid)
+        had_error = had_error or err
+        if not is_member:
+            missing.append(c)
+    ttl = (_MEMBER_TTL_ERROR if had_error else
+           _MEMBER_TTL_MISSING if missing else _MEMBER_TTL_OK)
+    with _member_lock:
+        _member_cache[key] = (now, tuple(missing), ttl)
+    return missing
+
+
+def enforce_membership(uid: int, fresh: bool = False) -> None:
+    if core.is_owner(uid):
+        return
+    try:
+        with core.db() as con:
+            if extra.role_of(con, uid) != "user":
+                return  # admins exempt, don't lock staff out
+    except Exception:
+        pass
+    missing = missing_channels_api(uid, fresh=fresh)
+    if missing:
+        raise core.ApiError(
+            403,
+            "join_required: 📢 برای استفاده از مینی‌اپ اول باید عضو کانال بشی. "
+            "بعد از عضویت، دکمه‌ی «عضو شدم، دوباره چک کن» رو بزن.",
+            extra={"code": "join_required",
+                   "channels": [{"username": c["username"], "url": c["url"]}
+                                for c in missing]})
+
+
+def who(init_data: str | None, fresh: bool = False) -> dict:
     try:
         user = core.verify_init_data(init_data or "", BOT_TOKEN)
     except core.ApiError as e:
@@ -247,6 +372,7 @@ def who(init_data: str | None) -> dict:
         raise core.ApiError(503, "maintenance: 🔧 مینی‌اپ در حال تعمیراته. کمی بعد دوباره سر بزن.")
     if core.blocked_now(int(user.get("id") or 0)):
         raise core.ApiError(403, "blocked: 🚫 حساب شما مسدود شده و نمی‌تونید از ربات و مینی‌اپ استفاده کنید.")
+    enforce_membership(int(user.get("id") or 0), fresh=fresh)
     print(f"[auth] OK user={user.get('id')}", flush=True)
     return user
 
@@ -289,8 +415,8 @@ def config():
 
 
 @app.get("/api/me")
-def me(x_telegram_init_data: str | None = Header(default=None)):
-    return core.me(who(x_telegram_init_data))
+def me(fresh: int = 0, x_telegram_init_data: str | None = Header(default=None)):
+    return core.me(who(x_telegram_init_data, fresh=bool(fresh)))
 
 
 @app.post("/api/profile")
@@ -382,8 +508,8 @@ class XBody(BaseModel):
 
 
 @app.get("/api/x/state")
-def x_state(x_telegram_init_data: str | None = Header(default=None)):
-    return extra.state(who(x_telegram_init_data))
+def x_state(fresh: int = 0, x_telegram_init_data: str | None = Header(default=None)):
+    return extra.state(who(x_telegram_init_data, fresh=bool(fresh)))
 
 
 @app.post("/api/x/prefs")

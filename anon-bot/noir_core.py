@@ -100,10 +100,11 @@ DEFAULT_PLAYLIST = "https://open.spotify.com/playlist/0QH1QlBZLHWPYWZgCGAng4"
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, extra: dict | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.extra = extra or {}
 
 
 def configure(db_path: str | os.PathLike) -> None:
