@@ -2994,7 +2994,10 @@ async def _shazamapi_recognize(audio_path):
             title = str(t.get("title") or "").strip()
             artist = str(t.get("subtitle") or t.get("artist") or "").strip()
             if title and artist:
-                return {"title": title, "artist": artist, "score": 1.0}
+                return {"title": title, "artist": artist, "score": 1.0,
+                        "isrc": (t.get("isrc") or "").strip() or None,
+                        "hub": t.get("hub") or {},
+                        "providers": t.get("providers") or []}
         return None
 
     def _recognize_sync(clip_path):
@@ -3262,7 +3265,9 @@ async def _acr_recognize(audio_path):
             if not title:
                 return None
             print(f"[acr] window={idx} → {artist} - {title} (score={score:.1f})", flush=True)
-            return {"title": title, "artist": artist, "score": score, "window": idx}
+            return {"title": title, "artist": artist, "score": score, "window": idx,
+                    "external_ids": m.get("external_ids") or {},
+                    "external_metadata": m.get("external_metadata") or {}}
         except Exception as e:
             print(f"[acr] پارس جواب ناموفق window={idx}: {e} | raw={raw[:200]!r}", flush=True)
             return None
@@ -4118,6 +4123,7 @@ async def _identify_from_audio_file(audio_path, vkey, on_status=None, cache_key=
                     or int(audd_res.get("votes") or 0) >= 2)
                 print(f"[song-id] AudD confident={confident} (score={audd_score:.2f}, real={bool(audd_res.get('_score_real'))}, votes={int(audd_res.get('votes') or 0)})", flush=True)
                 if confident:
+                    _remember_engine_links(artist, title, audd_res, shazam_res, acr_res)
                     result = (query, artist, title, "audd", True)
                     if cache_key:
                         _song_cache_set(cache_key, result)
@@ -4138,6 +4144,7 @@ async def _identify_from_audio_file(audio_path, vkey, on_status=None, cache_key=
                     print(f"[song-id] Shazam confident (تأیید موتور دوم) → {artist} - {title}", flush=True)
                 else:
                     print("[song-id] Shazam تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
+                _remember_engine_links(artist, title, audd_res, shazam_res, acr_res)
                 result = (query, artist, title, "shazam", confident)
                 if cache_key:
                     _song_cache_set(cache_key, result)
@@ -4156,6 +4163,7 @@ async def _identify_from_audio_file(audio_path, vkey, on_status=None, cache_key=
                     print(f"[song-id] ACRCloud confident (تأیید موتور دوم) → {artist} - {title}", flush=True)
                 else:
                     print("[song-id] ACRCloud تنها بود، موتور دوم تایید نکرد → confident=False", flush=True)
+                _remember_engine_links(artist, title, audd_res, shazam_res, acr_res)
                 result = (query, artist, title, "acrcloud", confident)
                 if cache_key:
                     _song_cache_set(cache_key, result)
@@ -4335,23 +4343,412 @@ async def identify_song_from_url(url, on_status=None, start_at=0.0):
     return None, None, None, None, False
 
 
-def build_spotify_search_link(query):
-    """
-    لینک جستجوی اسپاتیفای بدون نیاز به API/Premium/کلاینت‌آیدی.
-    دقیق نیست (مستقیم به خود آهنگ نمی‌بره) ولی به صفحه‌ی نتایج جستجو می‌بره
-    و خودت از همونجا آهنگ درست رو سیو می‌کنی.
-    """
-    if not query:
+# ─── لینک واقعی اسپاتیفای (دستور پرهام ۲۰۲۶-۱۲-۱۲) ─────────────────────────
+# دیگه لینک جستجو (open.spotify.com/search/...) فرستاده نمی‌شه؛ فقط لینک
+# واقعی خودِ ترک. منبع اول: خودِ موتورهای تشخیص — AudD با return=spotify
+# لینک واقعی رو برمی‌گردونه، ACRCloud تو external_ids/external_metadata
+# آیدی ترک رو داره، Shazam هم گاهی uri اسپاتیفای تو hub داره. اینا موقع
+# تشخیص تو کش زیر نگه داشته می‌شن تا موقع ارسال آهنگ همون لینک بره.
+# اگه موتورها لینک ندادن (شزام/ACR تنها، انتخاب دستی از لیست، ...) فالبک:
+# ISRC → MusicBrainz url-rels، جستجوی MusicBrainz با اسم+خواننده، Deezer
+# برای ISRC، iTunes برای اسم لاتینِ کاننیکال. هر کاندیدا قبل از ارسال با
+# oEmbed اسپاتیفای (عنوان+خواننده) وریفای می‌شه — ترک اشتباه هرگز نمی‌ره؛
+# پیدا نشد = هیچ پیامی برای اسپاتیفای نمی‌ره.
+_SPOTIFY_LINK_CACHE = {}
+_SPOTIFY_ID_RE = re.compile(r"^[A-Za-z0-9]{22}$")
+
+
+def _norm_song_part(s):
+    s = str(s or "").strip().lower()
+    s = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", s)
+    s = re.sub(r"[^\w\u0600-\u06ff]+", " ", s, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _song_cache_key(artist, title):
+    return f"{_norm_song_part(artist)}|{_norm_song_part(title)}"
+
+
+def _spotify_url_from_any(value):
+    """از هر شکل رایج (URL کامل، spotify:track:ID، آیدی خام، دیکشنری
+    AudD/ACR) لینک تمیز ترک رو دربیار؛ نبود → None."""
+    if not value:
         return None
+    if isinstance(value, dict):
+        for k in ("external_urls", "url", "href", "uri", "id", "track"):
+            u = _spotify_url_from_any(value.get(k))
+            if u:
+                return u
+        return None
+    s = str(value).strip()
+    m = re.search(r"open\.spotify\.com/(?:intl-[a-z]{2}/)?track/([A-Za-z0-9]{22})", s)
+    if m:
+        return f"https://open.spotify.com/track/{m.group(1)}"
+    m = re.search(r"spotify:track:([A-Za-z0-9]{22})", s)
+    if m:
+        return f"https://open.spotify.com/track/{m.group(1)}"
+    if _SPOTIFY_ID_RE.match(s):
+        return f"https://open.spotify.com/track/{s}"
+    return None
+
+
+def _extract_engine_links(res):
+    """(spotify_url, isrc, apple_url) از نتیجه‌ی خام هر موتور تشخیص."""
+    if not isinstance(res, dict):
+        return None, None, None
+    url = _spotify_url_from_any(res.get("spotify_url"))
+    isrc = (res.get("isrc") or "").strip() or None
+    apple = (res.get("apple_url") or "").strip() or None
+    # AudD: result.spotify / result.apple_music
+    if not url:
+        url = _spotify_url_from_any(res.get("spotify"))
+    am = res.get("apple_music")
+    if isinstance(am, dict):
+        if not apple:
+            apple = (am.get("url") or "").strip() or None
+        if not isrc:
+            isrc = (am.get("isrc") or "").strip() or None
+    # ACRCloud: external_ids / external_metadata
+    for container in (res.get("external_ids"), res.get("external_metadata")):
+        if not isinstance(container, dict):
+            continue
+        if not url:
+            url = _spotify_url_from_any(container.get("spotify"))
+        if not isrc:
+            isrc = (container.get("isrc") or "").strip() or None
+    # Shazam: track.hub.actions / providers با uri اسپاتیفای
+    hub = res.get("hub") if isinstance(res.get("hub"), dict) else {}
+    for act in (hub.get("actions") or []):
+        if not url and isinstance(act, dict):
+            url = _spotify_url_from_any(act.get("uri"))
+    for prov in (res.get("providers") or []):
+        if not url and isinstance(prov, dict):
+            for act in (prov.get("actions") or []):
+                if isinstance(act, dict):
+                    url = _spotify_url_from_any(act.get("uri"))
+                    if url:
+                        break
+    return url, isrc, apple
+
+
+def _remember_spotify_link(artist, title, url=None, isrc=None, apple_url=None):
+    if not (title or "").strip():
+        return
+    key = _song_cache_key(artist, title)
+    ent = _SPOTIFY_LINK_CACHE.get(key) or {}
+    if url:
+        ent["url"] = url
+    if isrc:
+        ent["isrc"] = isrc
+    if apple_url:
+        ent["apple_url"] = apple_url
+    ent["artist"] = artist or ent.get("artist")
+    ent["title"] = title or ent.get("title")
+    ent["ts"] = time.time()
+    ent.pop("neg_ts", None)
+    _SPOTIFY_LINK_CACHE[key] = ent
+    # کلید کوئری هم («خواننده عنوان») برای کال‌سایت‌هایی که فقط کوئری دارن
+    qkey = _norm_song_part(f"{artist or ''} {title or ''}")
+    if qkey:
+        _SPOTIFY_LINK_CACHE[qkey] = ent
+    while len(_SPOTIFY_LINK_CACHE) > 300:
+        _SPOTIFY_LINK_CACHE.pop(next(iter(_SPOTIFY_LINK_CACHE)), None)
+
+
+def _remember_engine_links(winner_artist, winner_title, *engine_results):
+    """لینک/ISRC موتورها رو فقط وقتی نگه دار که با آهنگ برنده یکی باشن
+    (موتور بازنده ممکنه آهنگ اشتباه گفته باشه — لینکش نباید بره)."""
+    wt = _norm_song_part(winner_title)
+    wa = _norm_song_part(winner_artist)
+    for res in engine_results:
+        if not isinstance(res, dict):
+            continue
+        rt = _norm_song_part(res.get("title"))
+        ra = _norm_song_part(res.get("artist"))
+        if not rt or rt != wt:
+            continue
+        if wa and ra and ra != wa and _ARTIST_ALIASES.get(ra, ra) != _ARTIST_ALIASES.get(wa, wa):
+            continue
+        url, isrc, apple = _extract_engine_links(res)
+        if url or isrc or apple:
+            _remember_spotify_link(winner_artist, winner_title,
+                                   url=url, isrc=isrc, apple_url=apple)
+
+
+def _spotify_oembed(track_id):
+    """(title, author) از oEmbed عمومی اسپاتیفای — برای وریفای کاندیدا."""
+    try:
+        raw = _music.http_get(
+            f"https://open.spotify.com/oembed?url=https://open.spotify.com/track/{track_id}",
+            timeout=15)
+        d = json.loads(raw.decode("utf-8", "ignore"))
+        return (d.get("title") or "").strip(), (d.get("author_name") or "").strip()
+    except Exception:
+        return None, None
+
+
+def _artist_matches(want, got):
+    w, g = _norm_song_part(want), _norm_song_part(got)
+    if not w or not g:
+        return True
+    if w == g or w in g or g in w:
+        return True
+    if _ARTIST_ALIASES.get(w, w) == _ARTIST_ALIASES.get(g, g):
+        return True
+    # ترانس‌لیتره‌ی فارسی↔لاتین (هایده ↔ hayedeh و مشابه)
+    try:
+        tw = _norm_song_part(_music._translit(want or ""))
+        tg = _norm_song_part(_music._translit(got or ""))
+        if tw and tg and (tw == tg or tw in tg or tg in tw):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _verify_spotify_candidate(track_id, artist, title):
+    """کاندیدا فقط وقتی قبول است که oEmbed اسپاتیفای عنوانش با آهنگ ما
+    بخونه و خواننده‌ش هم ناسازگار نباشه."""
+    if not track_id or not _SPOTIFY_ID_RE.match(track_id):
+        return None
+    o_title, o_artist = _spotify_oembed(track_id)
+    if not o_title:
+        return None
+    nt, ot = _norm_song_part(title), _norm_song_part(o_title)
+    if nt and ot and nt != ot and nt not in ot and ot not in nt:
+        # عنوان فارسی در برابر عنوان لاتین کاتالوگ (عزیزترین ↔ Aziztarin)
+        try:
+            lt = _norm_song_part(_music._translit_fa_title(title or ""))
+        except Exception:
+            lt = ""
+        if not lt or (lt != ot and lt not in ot and ot not in lt):
+            return None
+    if not _artist_matches(artist, o_artist):
+        return None
+    return f"https://open.spotify.com/track/{track_id}"
+
+
+def _mb_get_json(url):
+    import urllib.request
+    headers = {"User-Agent": "ParhamSongBot/1.0 (music metadata lookup)",
+               "Accept": "application/json"}
+    for att in range(4):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.loads(r.read().decode("utf-8", "ignore"))
+        except Exception as e:
+            code = getattr(e, "code", None)
+            if code in (429, 503) and att < 3:
+                time.sleep(2.0 * (att + 1))
+                continue
+            return None
+    return None
+
+
+def _mb_spotify_ids_from_rels(rec):
+    ids = []
+    for rel in (rec or {}).get("relations") or []:
+        res = ((rel.get("url") or {}).get("resource") or "")
+        m = re.search(r"open\.spotify\.com/track/([A-Za-z0-9]{22})", res)
+        if m and m.group(1) not in ids:
+            ids.append(m.group(1))
+    return ids
+
+
+def _mb_lookup_spotify(artist, title, isrc=None):
+    """MusicBrainz: اول با ISRC، بعد جستجوی recording با اسم+خواننده
+    (امتیاز ≥۸۵ و تطابق نرمال‌شده) → url-rels اسپاتیفای."""
     import urllib.parse
-    return f"https://open.spotify.com/search/{urllib.parse.quote(query)}"
+    cand_ids = []
+    if isrc:
+        d = _mb_get_json(
+            f"https://musicbrainz.org/ws/2/isrc/{urllib.parse.quote(isrc)}"
+            "?fmt=json&inc=url-rels")
+        for rec in (d or {}).get("recordings") or []:
+            cand_ids += _mb_spotify_ids_from_rels(rec)
+    if not cand_ids and title:
+        variants = [(title, artist)]
+        try:
+            lt = _music._translit_fa_title(title)
+            if lt and lt != title:
+                variants.append((lt, artist))
+            ta = _music._translit(artist or "")
+            if ta and ta != (artist or ""):
+                variants.append((title, ta))
+                if lt and lt != title:
+                    variants.append((lt, ta))
+        except Exception:
+            pass
+        seen = set()
+        for tt, aa in variants:
+            if (tt, aa) in seen:
+                continue
+            seen.add((tt, aa))
+            q = f'recording:"{str(tt).replace(chr(34), "")}"'
+            if aa:
+                q += f' AND artist:"{str(aa).replace(chr(34), "")}"'
+            d = _mb_get_json(
+                "https://musicbrainz.org/ws/2/recording/?query="
+                + urllib.parse.quote(q) + "&fmt=json&limit=5")
+            recs = []
+            for rec in (d or {}).get("recordings") or []:
+                if (rec.get("score") or 0) < 85:
+                    continue
+                rt = _norm_song_part(rec.get("title"))
+                nt = _norm_song_part(tt)
+                if not rt or (rt != nt and rt not in nt and nt not in rt):
+                    continue
+                ra = ""
+                for ac in rec.get("artist-credit") or []:
+                    if isinstance(ac, dict) and (ac.get("artist") or {}).get("name"):
+                        ra = ac["artist"]["name"]
+                        break
+                if aa and ra and not _artist_matches(aa, ra):
+                    continue
+                recs.append(rec)
+            for rec in recs[:3]:
+                time.sleep(1.1)  # قانون نرخ MusicBrainz
+                full = _mb_get_json(
+                    f"https://musicbrainz.org/ws/2/recording/{rec.get('id')}"
+                    "?fmt=json&inc=url-rels")
+                cand_ids += _mb_spotify_ids_from_rels(full or {})
+                if cand_ids:
+                    break
+            if cand_ids:
+                break
+    for tid in cand_ids:
+        url = _verify_spotify_candidate(tid, artist, title)
+        if url:
+            return url
+    return None
 
 
-async def send_spotify_link_if_available(chat_id, ctx, query):
-    link = build_spotify_search_link(query)
+def _deezer_isrc(artist, title):
+    """ISRC از Deezer (روی بعضی خروجی‌ها 403 می‌ده — بی‌صدا رد می‌شه)."""
+    import urllib.parse
+    try:
+        q = urllib.parse.quote(f"{artist or ''} {title or ''}".strip())
+        d = json.loads(_music.http_get(
+            f"https://api.deezer.com/search?q={q}&limit=5", timeout=15
+        ).decode("utf-8", "ignore"))
+        for c in d.get("data") or []:
+            if _norm_song_part(c.get("title")) != _norm_song_part(title):
+                continue
+            if not _artist_matches(artist, (c.get("artist") or {}).get("name")):
+                continue
+            if c.get("isrc"):
+                return c["isrc"]
+            if c.get("id"):
+                tr = json.loads(_music.http_get(
+                    f"https://api.deezer.com/track/{c['id']}", timeout=15
+                ).decode("utf-8", "ignore"))
+                if tr.get("isrc"):
+                    return tr["isrc"]
+    except Exception:
+        pass
+    return None
+
+
+def _itunes_canonical(artist, title):
+    """(artist, title) کاننیکال از iTunes — عنوان لاتین کاتالوگ برای
+    آهنگ‌های فارسی (هایده عزیزترین → Aziztarin) تا جستجوی MB بخوره."""
+    import urllib.parse
+    try:
+        term = urllib.parse.quote(f"{artist or ''} {title or ''}".strip())
+        d = json.loads(_music.http_get(
+            f"https://itunes.apple.com/search?term={term}&entity=song&limit=10",
+            timeout=15).decode("utf-8", "ignore"))
+        results = d.get("results") or []
+        for exact in (True, False):
+            for c in results:
+                ct, ca = c.get("trackName") or "", c.get("artistName") or ""
+                if not ct:
+                    continue
+                nt, nct = _norm_song_part(title), _norm_song_part(ct)
+                # دقیق = عنوان خام برابر (نرمال‌سازی پرانتز «(Remix)» رو
+                # حذف می‌کنه و ریمیکس رو اشتباهی دقیق نشون می‌ده)
+                title_ok = (str(title).strip().lower() == ct.strip().lower()) if exact else \
+                    bool(nt and nct and (nt in nct or nct in nt))
+                if title_ok and _artist_matches(artist, ca):
+                    return ca, ct
+    except Exception:
+        pass
+    return None, None
+
+
+def _spotify_fallback_lookup(artist, title, isrc=None):
+    """فالبک سینک (تو ترد اجرا می‌شه): MB با ISRC/جستجو → Deezer ISRC →
+    iTunes کاننیکال → MB دوباره. هیچ‌کدوم نشد → None (پیام نمی‌ره)."""
+    try:
+        if isrc:
+            url = _mb_lookup_spotify(artist, title, isrc=isrc)
+            if url:
+                return url
+        else:
+            isrc = _deezer_isrc(artist, title)
+            if isrc:
+                url = _mb_lookup_spotify(artist, title, isrc=isrc)
+                if url:
+                    return url
+        url = _mb_lookup_spotify(artist, title)
+        if url:
+            return url
+        ca, ct = _itunes_canonical(artist, title)
+        if ct and (ct != title or (ca and ca != artist)):
+            url = _mb_lookup_spotify(ca or artist, ct, isrc=isrc)
+            if url:
+                # وریفای نهایی با اسم اصلی خودمون هم باید بخونه
+                tid = url.rsplit("/", 1)[-1]
+                if _verify_spotify_candidate(tid, artist, ct):
+                    return url
+    except Exception as e:
+        print(f"[spotify-link] فالبک خطا: {type(e).__name__}", flush=True)
+    return None
+
+
+async def resolve_spotify_track_url(query, artist=None, title=None):
+    """لینک واقعی ترک اسپاتیفای یا None. اول کشِ موتورهای تشخیص، بعد
+    فالبک جستجو. هرگز لینک /search/ برنمی‌گردونه."""
+    if not title and query:
+        try:
+            artist, title = _candidate_artist_title(query, artist)
+        except Exception:
+            title = query
+    if not (title or "").strip():
+        return None
+    ent = _SPOTIFY_LINK_CACHE.get(_song_cache_key(artist, title)) or \
+        _SPOTIFY_LINK_CACHE.get(_norm_song_part(query or ""))
+    if ent and ent.get("url"):
+        return ent["url"]
+    if ent and ent.get("neg_ts") and time.time() - ent["neg_ts"] < 600:
+        return None
+    isrc = (ent or {}).get("isrc")
+    try:
+        url = await asyncio.wait_for(
+            asyncio.to_thread(_spotify_fallback_lookup, artist, title, isrc),
+            timeout=45)
+    except Exception:
+        url = None
+    if url:
+        _remember_spotify_link(artist, title, url=url, isrc=isrc)
+        return url
+    ent = ent or {"artist": artist, "title": title}
+    ent["neg_ts"] = time.time()
+    _SPOTIFY_LINK_CACHE[_song_cache_key(artist, title)] = ent
+    return None
+
+
+async def send_spotify_link_if_available(chat_id, ctx, query, artist=None, title=None):
+    """فقط لینک واقعی ترک؛ پیدا نشد = سکوت (دستور پرهام ۲۰۲۶-۱۲-۱۲)."""
+    try:
+        link = await resolve_spotify_track_url(query, artist=artist, title=title)
+    except Exception as e:
+        print(f"[spotify-link] خطا: {type(e).__name__}", flush=True)
+        return
     if not link:
         return
-    await ctx.bot.send_message(chat_id, f"🟢 جستجوی این آهنگ تو اسپاتیفای:\n{link}")
+    await ctx.bot.send_message(chat_id, f"🟢 اسپاتیفای:\n{link}")
 
 
 def _clean_song_title(raw):
@@ -5012,7 +5409,7 @@ async def search_and_send_music_options(chat_id, ctx, search_query, cb_prefix, r
                     # آپلود اول یا وریفای می‌شه و می‌ره، یا مستقیم فال‌بک
                     # جنسیسِ پایین اجرا می‌شه.
                     if result and result != "__cancelled__":
-                        await send_spotify_link_if_available(chat_id, ctx, search_query)
+                        await send_spotify_link_if_available(chat_id, ctx, search_query, artist=lyrics_artist, title=lyrics_title)
                     elif result != "__cancelled__":
                         # فال‌بک خودکار جنسیس (دستور پرهام ۲۰۲۶-۱۲-۰۹):
                         # بات با موتورهای خودش به آهنگِ وریفای‌شده نرسید
@@ -8136,7 +8533,6 @@ async def execute_ig_song_extract(update, ctx, url, inf, start_at=None):
             "🎵 از هیچ‌کدوم از چهار منبع (AudD، شزام، ACRCloud، کاور ملودی) نتونستم آهنگ رو تشخیص بدم.\n\n"
             "برای پیدا کردنش می‌تونی خودت از لینک‌های زیر جستجو کنی:\n"
             "🔎 یوتیوب: https://www.youtube.com/results?search_query=\n"
-            "🟢 اسپاتیفای: https://open.spotify.com/search/\n\n"
             "یا اگه یه تکه از شعرش رو یادته (حتی ناقص/تقریبی) بفرست تا خودم دقیق‌تر پیداش کنم 🔍",
         )
         return False
@@ -8633,7 +9029,7 @@ async def execute_ig_full_audio(update, ctx, url, inf):
                                       "igms", "_ig_music_results")
             return False
         if result:
-            await send_spotify_link_if_available(chat_id, ctx, search_query)
+            await send_spotify_link_if_available(chat_id, ctx, search_query, artist=audd_artist, title=audd_title)
             return True
         await ctx.bot.send_message(
             chat_id,

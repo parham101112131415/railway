@@ -31,7 +31,7 @@ os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 PROXY_URL = os.environ.get("PROXY_URL", "")
 
 # کلیدهای سرویس‌های جانبی (اختیاری) — هرکدوم رو نداری خالی بذار، فیچر مربوطه خاموش می‌مونه
-AUDD_API_TOKEN = os.environ.get("AUDD_API_TOKEN", "")
+AUDD_API_TOKEN = os.environ.get("AUDD_API_TOKEN", "")  # فقط از env (Railway Variables) — توکن داخل کد نیست
 ACR_HOST = os.environ.get("ACR_HOST", "identify-eu-west-1.acrcloud.com")
 ACR_ACCESS_KEY = os.environ.get("ACR_ACCESS_KEY", "")
 ACR_ACCESS_SECRET = os.environ.get("ACR_ACCESS_SECRET", "")
