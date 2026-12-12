@@ -85,6 +85,10 @@ CREATE TABLE IF NOT EXISTS noir_x_admins (
 CREATE TABLE IF NOT EXISTS noir_wins (
     user_id INTEGER NOT NULL, game TEXT NOT NULL, wins INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(user_id, game));
+CREATE TABLE IF NOT EXISTS blocked (
+    user_id INTEGER PRIMARY KEY, until_ts INTEGER NOT NULL DEFAULT 0,
+    blocked_by INTEGER, blocked_at INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS noir_x_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, admin_id INTEGER NOT NULL,
     action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
@@ -97,6 +101,13 @@ def _ddl(con) -> None:
     for stmt in _DDL.split(";"):
         if stmt.strip():
             con.execute(stmt)
+    # older DBs: blocked predates these columns (shared with the bot)
+    cols = [r[1] for r in con.execute("PRAGMA table_info(blocked)")]
+    for col, ddl in (("blocked_by", "blocked_by INTEGER"),
+                     ("blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0"),
+                     ("reason", "reason TEXT NOT NULL DEFAULT ''")):
+        if col not in cols:
+            con.execute(f"ALTER TABLE blocked ADD COLUMN {ddl}")
 
 
 # ---------------------------------------------------------------- catalog
@@ -400,6 +411,17 @@ def _leaderboard(con, uid, value_sql: str) -> list:
              "me": r["user_id"] == uid, "equipped": look.get(r["user_id"], {})} for r in rows]
 
 
+def _blocked_list(con, now: float) -> list:
+    rows = con.execute(
+        "SELECT b.user_id, b.until_ts, b.blocked_by, b.blocked_at, b.reason, "
+        "u.name, u.username FROM blocked b LEFT JOIN users u ON u.user_id=b.user_id "
+        "WHERE b.until_ts=0 OR b.until_ts>? ORDER BY b.blocked_at DESC, b.user_id",
+        (int(now),)).fetchall()
+    return [{"user_id": r["user_id"], "name": r["name"] or "", "username": r["username"] or "",
+             "until_ts": r["until_ts"], "blocked_by": r["blocked_by"],
+             "blocked_at": r["blocked_at"], "reason": r["reason"] or ""} for r in rows]
+
+
 def _state(con, uid, now: float) -> dict:
     catalog = _catalog(con)
     _settle_auctions(con, catalog, now)
@@ -491,6 +513,7 @@ def _state(con, uid, now: float) -> dict:
         },
         "profile": core.snapshot(con, uid, now),
         "admins": sorted(_all_admins(con)) if role == "owner" else [],
+        "blocked": _blocked_list(con, now) if role in ("admin", "owner") else [],
         "stats": stats,
     }
 
@@ -963,6 +986,32 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
                 con.execute("DELETE FROM noir_x_admins WHERE user_id=?", (target,))
                 bot_admins.discard(target)
             _save_bot_admins(con, bot_admins)
+        elif action in ("block_user", "unblock_user"):
+            target = body.get("user_id", body.get("target"))
+            if isinstance(target, str) and target.strip().isdigit():
+                target = int(target.strip())
+            target = _int(target, 1, None, "آیدی کاربر نامعتبره.")
+            if core.is_owner(target):
+                raise ApiError(400, "مالک ربات رو نمی‌شه مسدود کرد.")
+            if target == uid:
+                raise ApiError(400, "خودت رو نمی‌تونی مسدود کنی.")
+            if target in _all_admins(con) and not core.is_owner(uid):
+                raise ApiError(403, "مسدود کردن ادمین فقط دست مالکه.")
+            if action == "block_user":
+                secs = body.get("seconds", 0)
+                secs = 0 if secs in (None, "") else _int(secs, 0, 365 * 86400, "مدت مسدودی نامعتبره.")
+                reason = str(body.get("reason") or "")[:200]
+                until = int(now) + secs if secs else 0
+                con.execute(
+                    "INSERT INTO blocked(user_id, until_ts, blocked_by, blocked_at, reason) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+                    "until_ts=excluded.until_ts, blocked_by=excluded.blocked_by, "
+                    "blocked_at=excluded.blocked_at, reason=excluded.reason",
+                    (target, until, uid, int(now), reason))
+                out["blocked_user"] = target
+            else:
+                con.execute("DELETE FROM blocked WHERE user_id=?", (target,))
+                out["unblocked_user"] = target
         else:
             raise ApiError(400, "عملیات نامعتبره.")
 

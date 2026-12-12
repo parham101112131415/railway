@@ -192,8 +192,26 @@ def init_db() -> None:
         """)
         _add_column(con, "noir_inventory", "equipped", "equipped INTEGER NOT NULL DEFAULT 0")
         _add_column(con, "users", "xp", "xp INTEGER NOT NULL DEFAULT 0")
+        _add_column(con, "blocked", "blocked_by", "blocked_by INTEGER")
+        _add_column(con, "blocked", "blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0")
+        _add_column(con, "blocked", "reason", "reason TEXT NOT NULL DEFAULT ''")
     finally:
         con.close()
+
+
+def blocked_now(uid: int, now: float | None = None) -> bool:
+    """True if uid is currently blocked (shared `blocked` table with the bot).
+    Owners can never be blocked, even if a stray row exists. Expired timed
+    blocks do not count."""
+    uid = int(uid)
+    if is_owner(uid):
+        return False
+    now = time.time() if now is None else now
+    with db() as con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='blocked'").fetchone():
+            return False
+        row = con.execute("SELECT until_ts FROM blocked WHERE user_id=?", (uid,)).fetchone()
+    return bool(row) and (not row["until_ts"] or row["until_ts"] > now)
 
 
 # ---------------------------------------------------------------- telegram auth
@@ -255,6 +273,8 @@ def stars_for(game_id: str, score: int) -> int:
 
 
 def is_blocked(con, uid: int) -> bool:
+    if is_owner(uid):
+        return False
     row = con.execute("SELECT until_ts FROM blocked WHERE user_id=?", (uid,)).fetchone()
     if not row:
         return False

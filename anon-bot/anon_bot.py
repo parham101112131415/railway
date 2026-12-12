@@ -554,6 +554,15 @@ STR = {
         "pnl_btn_vac": "🌴 حالت تعطیلات",
         "pnl_btn_tpl": "💬 جواب‌های آماده",
         "pnl_btn_admins": "👥 ادمین‌ها",
+        "pnl_btn_blocked": "🚫 مسدودسازی کاربر",
+        "pnl_blocked_title": "🚫 کاربرهای مسدود",
+        "pnl_blocked_empty": "فعلاً کسی مسدود نیست.",
+        "pnl_block_add_btn": "➕ مسدود کردن با آیدی",
+        "pnl_unblock_btn": "✅ رفع مسدودی {uid}",
+        "pnl_prompt_block": "🚫 آیدی عددی کاربر رو بفرست (با مدت هم میشه: 123456 24h و دلیل بعدش).",
+        "pnl_block_owner": "مالک ربات رو نمی‌شه مسدود کرد.",
+        "pnl_block_admin_only_owner": "مسدود کردن ادمین فقط دست مالکه.",
+        "pnl_block_self": "خودت رو نمی‌تونی مسدود کنی.",
         "pnl_btn_backup": "📦 بکاپ بگیر",
         "pnl_btn_stats": "📊 آمار",
         "pnl_btn_rates": "💵 قیمت دلار / تتر / طلا",
@@ -981,6 +990,15 @@ STR = {
         "pnl_btn_vac": "🌴 Vacation mode",
         "pnl_btn_tpl": "💬 Ready replies",
         "pnl_btn_admins": "👥 Admins",
+        "pnl_btn_blocked": "🚫 Block user",
+        "pnl_blocked_title": "🚫 Blocked users",
+        "pnl_blocked_empty": "Nobody is blocked.",
+        "pnl_block_add_btn": "➕ Block by ID",
+        "pnl_unblock_btn": "✅ Unblock {uid}",
+        "pnl_prompt_block": "🚫 Send the numeric user ID (duration works too: 123456 24h, then an optional reason).",
+        "pnl_block_owner": "The bot owner can't be blocked.",
+        "pnl_block_admin_only_owner": "Only the owner can block an admin.",
+        "pnl_block_self": "You can't block yourself.",
         "pnl_btn_backup": "📦 Take a backup",
         "pnl_btn_stats": "📊 Statistics",
         "pnl_btn_rates": "💵 Dollar / Tether / Gold prices",
@@ -1176,6 +1194,12 @@ def _add_column(table, column, ddl):
 
 
 _add_column("blocked", "until_ts", "until_ts INTEGER NOT NULL DEFAULT 0")
+_add_column("blocked", "blocked_by", "blocked_by INTEGER")
+_add_column("blocked", "blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0")
+_add_column("blocked", "reason", "reason TEXT NOT NULL DEFAULT ''")
+db.execute("CREATE TABLE IF NOT EXISTS noir_x_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+           "ts INTEGER NOT NULL, admin_id INTEGER NOT NULL, action TEXT NOT NULL, "
+           "detail TEXT NOT NULL DEFAULT '')")
 _add_column("users", "xp", "xp INTEGER NOT NULL DEFAULT 0")
 _add_column("users", "lang", "lang TEXT DEFAULT 'fa'")
 _add_column("users", "last_vac_ts", "last_vac_ts INTEGER NOT NULL DEFAULT 0")
@@ -1259,6 +1283,8 @@ def require_staff(fn):
 
 
 def is_blocked(user_id: int) -> bool:
+    if user_id in OWNER_IDS:
+        return False
     row = db.execute("SELECT until_ts FROM blocked WHERE user_id = ?", (user_id,)).fetchone()
     if not row:
         return False
@@ -1269,15 +1295,50 @@ def is_blocked(user_id: int) -> bool:
     return True
 
 
-def block_user(user_id: int, seconds: int = 0) -> None:
+def block_guard(actor_id: int, target_id: int):
+    """None if actor may block/unblock target, else a text key explaining why
+    not. Owners can never be blocked; blocking an admin is owner-only."""
+    if target_id in OWNER_IDS:
+        return "pnl_block_owner"
+    if actor_id == target_id:
+        return "pnl_block_self"
+    if target_id in get_admins() and actor_id not in OWNER_IDS:
+        return "pnl_block_admin_only_owner"
+    return None
+
+
+def _audit_block(actor_id, action: str, target_id: int, detail: str = "") -> None:
+    try:
+        db.execute("INSERT INTO noir_x_log(ts, admin_id, action, detail) VALUES(?,?,?,?)",
+                   (int(time.time()), int(actor_id or 0), action,
+                    f"target={target_id} {detail}"[:500]))
+        db.commit()
+    except Exception:
+        logging.exception("block audit failed")
+
+
+def block_user(user_id: int, seconds: int = 0, by=None, reason: str = "") -> None:
     until = int(time.time()) + seconds if seconds > 0 else 0
-    db.execute("INSERT OR REPLACE INTO blocked VALUES (?, ?)", (user_id, until))
+    db.execute("INSERT OR REPLACE INTO blocked(user_id, until_ts, blocked_by, blocked_at, reason) "
+               "VALUES (?, ?, ?, ?, ?)",
+               (user_id, until, by, int(time.time()), (reason or "")[:200]))
     db.commit()
+    _audit_block(by, "block_user", user_id, f"seconds={seconds} reason={reason}")
 
 
-def unblock_user(user_id: int) -> None:
+def unblock_user(user_id: int, by=None) -> None:
     db.execute("DELETE FROM blocked WHERE user_id = ?", (user_id,))
     db.commit()
+    _audit_block(by, "unblock_user", user_id)
+
+
+def blocked_list() -> list:
+    now = int(time.time())
+    return db.execute(
+        "SELECT b.user_id, b.until_ts, b.reason, u.name, u.username FROM blocked b "
+        "LEFT JOIN users u ON u.user_id = b.user_id "
+        "WHERE b.until_ts = 0 OR b.until_ts > ? ORDER BY b.blocked_at DESC, b.user_id",
+        (now,)).fetchall()
 
 
 def parse_duration(text: str):
@@ -1989,9 +2050,18 @@ async def flood_guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_staff(uid):
         return
     if is_blocked(uid):
-        msg = update.message
-        if msg is not None and msg.text and msg.text.startswith("/"):
-            return
+        if update.callback_query is not None:
+            try:
+                await update.callback_query.answer(t(uid, "blocked_notice"), show_alert=True)
+            except Exception:
+                pass
+        elif update.message is not None:
+            if time.time() - context.user_data.get("block_note_ts", 0) > 3600:
+                context.user_data["block_note_ts"] = time.time()
+                try:
+                    await update.message.reply_text(t(uid, "blocked_notice"))
+                except Exception:
+                    pass
         raise ApplicationHandlerStop
     if not _global_check(time.time()):
         if time.time() - _global_warned > 60:
@@ -4956,7 +5026,11 @@ async def qa_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = parts[1]
     if action == "blockt":
         uid, secs = int(parts[2]), int(parts[3])
-        block_user(uid, secs)
+        err = block_guard(q.from_user.id, uid)
+        if err:
+            await q.answer(t(q.from_user.id, err), show_alert=True)
+            return
+        block_user(uid, secs, by=q.from_user.id)
         await q.answer(t(q.from_user.id, "staff_blocked_perm") if secs == 0
                        else t(q.from_user.id, "staff_blocked_for", dur=block_len_text(secs, q.from_user.id)))
         try:
@@ -4978,7 +5052,11 @@ async def qa_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except BadRequest:
             pass
     elif action == "unblock":
-        unblock_user(uid)
+        err = block_guard(q.from_user.id, uid)
+        if err:
+            await q.answer(t(q.from_user.id, err), show_alert=True)
+            return
+        unblock_user(uid, by=q.from_user.id)
         await q.answer(t(q.from_user.id, "staff_unblocked"))
         try:
             await q.edit_message_reply_markup(qa_markup(q.from_user.id, uid))
@@ -5274,31 +5352,51 @@ async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 @require_staff
 async def block(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.message
-    r = msg.reply_to_message
-    uid = find_user(r.message_id) if r else None
+    parts = msg.text.split()
+    uid, rest = None, parts[1:]
+    if rest:
+        arg = rest[0].translate(FA_DIGITS)
+        if arg.isascii() and arg.isdigit():
+            uid, rest = int(arg), rest[1:]
+    if uid is None and msg.reply_to_message:
+        uid = find_user(msg.reply_to_message.message_id)
     if uid is None:
         await msg.reply_text(t(msg.from_user.id, "staff_block_reply_first"))
         return
-    parts = msg.text.split()
-    secs = 0
-    if len(parts) > 1:
-        secs = parse_duration(parts[1])
-        if secs is None:
-            await msg.reply_text(t(msg.from_user.id, "staff_block_bad_duration"))
-            return
-    block_user(uid, secs)
+    secs, reason = 0, ""
+    if rest:
+        d = parse_duration(rest[0])
+        if d is not None:
+            secs, rest = d, rest[1:]
+        reason = " ".join(rest)
+    err = block_guard(msg.from_user.id, uid)
+    if err:
+        await msg.reply_text(t(msg.from_user.id, err))
+        return
+    block_user(uid, secs, by=msg.from_user.id, reason=reason)
     await msg.reply_text(t(msg.from_user.id, "staff_blocked_perm") if secs == 0
                          else t(msg.from_user.id, "staff_blocked_for", dur=block_len_text(secs, msg.from_user.id)))
 
 
 @require_staff
 async def unblock(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    r = update.message.reply_to_message
-    uid = find_user(r.message_id) if r else None
+    msg = update.message
+    parts = msg.text.split()
+    uid = None
+    if len(parts) > 1:
+        arg = parts[1].translate(FA_DIGITS)
+        if arg.isascii() and arg.isdigit():
+            uid = int(arg)
+    if uid is None and msg.reply_to_message:
+        uid = find_user(msg.reply_to_message.message_id)
     if uid is None:
-        await update.message.reply_text(t(update.effective_user.id, "staff_unblock_reply_first"))
+        await msg.reply_text(t(msg.from_user.id, "staff_unblock_reply_first"))
         return
-    unblock_user(uid)
+    err = block_guard(msg.from_user.id, uid)
+    if err:
+        await msg.reply_text(t(msg.from_user.id, err))
+        return
+    unblock_user(uid, by=msg.from_user.id)
     await update.message.reply_text(t(update.effective_user.id, "staff_unblocked"))
 
 
@@ -5666,6 +5764,29 @@ async def panel_pending(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
         done()
         await msg.reply_text(t(update.effective_user.id, "staff_admin_added", uid=uid), parse_mode=ParseMode.HTML)
         return True
+    if kind == "block":
+        parts = (msg.text or "").strip().split()
+        arg = parts[0].translate(FA_DIGITS) if parts else ""
+        if not (arg.isascii() and arg.isdigit()):
+            await msg.reply_text(t(update.effective_user.id, "pnl_in_admin_id"))
+            return True
+        uid, rest = int(arg), parts[1:]
+        secs, reason = 0, ""
+        if rest:
+            d = parse_duration(rest[0])
+            if d is not None:
+                secs, rest = d, rest[1:]
+            reason = " ".join(rest)
+        err = block_guard(update.effective_user.id, uid)
+        if err:
+            await msg.reply_text(t(update.effective_user.id, err))
+            return True
+        block_user(uid, secs, by=update.effective_user.id, reason=reason)
+        done()
+        await msg.reply_text(t(update.effective_user.id, "staff_blocked_perm") if secs == 0
+                             else t(update.effective_user.id, "staff_blocked_for",
+                                    dur=block_len_text(secs, update.effective_user.id)))
+        return True
     if kind == "reqch":
         val = (msg.text or "").strip()
         if not (val.startswith("@") and len(val) > 1) and not val.lstrip("-").isdigit():
@@ -5706,6 +5827,7 @@ def pnl_home_kb(user_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(t(user_id, "pnl_btn_vac"), callback_data="pnl:vac")],
         [InlineKeyboardButton(t(user_id, "pnl_btn_tpl"), callback_data="pnl:tpl")],
         [InlineKeyboardButton(t(user_id, "pnl_btn_admins"), callback_data="pnl:admins")],
+        [InlineKeyboardButton(t(user_id, "pnl_btn_blocked"), callback_data="pnl:blocked")],
         [InlineKeyboardButton(t(user_id, "pnl_btn_backup"), callback_data="pnl:backup")],
         [InlineKeyboardButton(t(user_id, "pnl_btn_stats"), callback_data="pnl:stats")],
         [InlineKeyboardButton(t(user_id, "pnl_btn_rates"), callback_data="pnl:rates")],
@@ -5803,6 +5925,23 @@ async def pnl_admins(q):
         label = f"{row[0]} (@{row[1]})" if row and row[1] else (row[0] if row else "؟")
         lines.append(f"• {label} — {uid}")
     await panel_show(q, t(viewer, "pnl_admins_title") + "\n\n" + "\n".join(lines), InlineKeyboardMarkup(rows))
+
+
+async def pnl_blocked(q):
+    viewer = q.from_user.id
+    rows_list = blocked_list()
+    rows = [[InlineKeyboardButton(t(viewer, "pnl_unblock_btn", uid=r[0]),
+                                  callback_data=f"pnl:block:del:{r[0]}")]
+            for r in rows_list[:30]]
+    rows.append([InlineKeyboardButton(t(viewer, "pnl_block_add_btn"), callback_data="pnl:block:add")])
+    rows.append([pnl_back(viewer, "pnl:home")])
+    lines = []
+    for uid, until, reason, name, username in rows_list[:30]:
+        label = f"{name} (@{username})" if username else (name or "؟")
+        when = "دائمی" if not until else datetime.fromtimestamp(until, TEHRAN).strftime("%Y/%m/%d %H:%M")
+        lines.append(f"• {label} — {uid} ({when})" + (f" — {reason}" if reason else ""))
+    body = t(viewer, "pnl_blocked_title") + "\n\n" + ("\n".join(lines) or t(viewer, "pnl_blocked_empty"))
+    await panel_show(q, body, InlineKeyboardMarkup(rows))
 
 
 RATES_URLS = [
@@ -5989,6 +6128,20 @@ async def panel_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             save_admins(get_admins() - {uid})
         await q.answer()
         await pnl_admins(q)
+    elif sec == "blocked":
+        await q.answer()
+        await pnl_blocked(q)
+    elif sec == "block" and arg == "add":
+        await prompt("block", t(q.from_user.id, "pnl_prompt_block"))
+    elif sec == "block" and arg == "del":
+        uid = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        err = block_guard(q.from_user.id, uid) if uid else "pnl_in_admin_id"
+        if err:
+            await q.answer(t(q.from_user.id, err), show_alert=True)
+        else:
+            unblock_user(uid, by=q.from_user.id)
+            await q.answer(t(q.from_user.id, "staff_unblocked"))
+        await pnl_blocked(q)
     elif sec == "backup":
         try:
             await send_backup(context.bot)

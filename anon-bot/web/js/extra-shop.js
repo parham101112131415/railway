@@ -781,6 +781,17 @@ function adminHTML() {
     </div>
     <button class="btn primary block" data-act="x-admin-custom-add" style="margin-top:8px">${esc(t('addItem'))}</button>
 
+    <label class="x-label">🚫 ${lang() === 'fa' ? 'مسدودسازی کاربر' : 'Block user'}</label>
+    ${(st.blocked || []).length ? (st.blocked || []).map(b => `<div class="x-lbrow">
+        <span class="grow small">🚫 ${esc(b.name || '')} ${b.username ? '@' + esc(b.username) : ''} <b class="ltr">${esc(b.user_id)}</b>${b.reason ? ' — ' + esc(b.reason) : ''}</span>
+        <button class="chip" data-act="x-admin-unblock" data-id="${esc(b.user_id)}">${lang() === 'fa' ? 'رفع مسدودی' : 'Unblock'}</button></div>`).join('')
+      : `<p class="small muted">${lang() === 'fa' ? 'فعلاً کسی مسدود نیست.' : 'Nobody is blocked.'}</p>`}
+    <div class="x-row" style="margin-top:8px">
+      <input id="x-adm-block" class="input num ltr" placeholder="${lang() === 'fa' ? 'آیدی عددی کاربر' : 'Numeric user ID'}" autocomplete="off">
+      <input id="x-adm-block-reason" class="input grow" placeholder="${lang() === 'fa' ? 'دلیل (اختیاری)' : 'Reason (optional)'}" autocomplete="off">
+      <button class="btn" data-act="x-admin-block">${lang() === 'fa' ? 'مسدود کن' : 'Block'}</button>
+    </div>
+
     ${r === 'owner' ? `<label class="x-label">${esc(t('admins'))}</label>
       ${admins.length ? admins.map(a => {
         const id = typeof a === 'object' && a !== null ? (a.id ?? a.user_id ?? a.target ?? '') : a;
@@ -1087,6 +1098,17 @@ async function handle(act, d, el) {
       }
       case 'x-admin-custom-del':
         await post('/api/x/admin', {action: 'custom_del', item_id: UI.adminItem}, t('saved'));
+        return true;
+      case 'x-admin-block': {
+        const v = val('#x-adm-block');
+        if (!v) { toast(t('fillFields')); return true; }
+        await post('/api/x/admin', {action: 'block_user', user_id: v,
+          reason: val('#x-adm-block-reason')}, lang() === 'fa' ? '🚫 مسدود شد' : '🚫 Blocked');
+        return true;
+      }
+      case 'x-admin-unblock':
+        await post('/api/x/admin', {action: 'unblock_user', user_id: d.id},
+          lang() === 'fa' ? '✅ رفع مسدودی شد' : '✅ Unblocked');
         return true;
       case 'x-admin-admin-add': {
         const v = val('#x-adm-admin');

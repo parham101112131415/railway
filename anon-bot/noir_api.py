@@ -54,6 +54,8 @@ def who(init_data: str | None) -> dict:
     except core.ApiError as e:
         print(f"[auth] FAIL len={len(init_data or '')} status={e.status}", flush=True)
         raise
+    if core.blocked_now(int(user.get("id") or 0)):
+        raise core.ApiError(403, "blocked: 🚫 حساب شما مسدود شده و نمی‌تونید از ربات و مینی‌اپ استفاده کنید.")
     print(f"[auth] OK user={user.get('id')}", flush=True)
     return user
 
