@@ -64,11 +64,7 @@ const RTL=['fa','ar','ur','ps','ku'];
 const L2={
 fa:{daily:'🎁 جایزه‌ی روزانه',streak:'روز پشت سر هم',claim:'بگیر',claimed:'امروز گرفتی ✅',wheel:'🎡 گردونه‌ی شانس',spin:'بچرخون',spun:'امروز چرخوندی ✅',lb:'🏆 جدول رتبه‌بندی',byCoins:'سکه',byXP:'XP',byWins:'برد',you:'تو',gift:'🎁 هدیه دادن',giftUser:'نام کاربری گیرنده…',giftCoins:'مقدار سکه',sendGift:'بفرست',giftItem:'هدیه‌ی آیتم',code:'🎟️ کد هدیه',codePh:'کد هدیه رو وارد کن…',redeem:'فعال کن',genCode:'ساخت کد هدیه (ادمین)',limited:'⏳ آیتم‌های محدود',stock:'موجودی',left:'تا پایان',soldOut:'تموم شد',auction:'🔨 حراج',curBid:'پیشنهاد فعلی',bid:'پیشنهاد +۱۰',highest:'بالاترین پیشنهاد مال توئه',outbid:'یکی بیشتر پیشنهاد داد!',aucWin:'حراج رو بردی 🎉',aucLose:'حراج تموم شد، برنده نشدی',ach:'🏅 دستاوردها',hist:'🧾 تاریخچه‌ی خرید',clearHist:'پاک کن',noHist:'هنوز خریدی نداری',fav:'❤️ علاقه‌مندی‌ها',cart:'🛒 سبد خرید',checkout:'خرید همه',total:'جمع',empty:'خالیه',ref:'👥 دعوت از دوست',refDesc:'لینکت رو بفرست؛ هر دوستی عضو بشه ۲۰۰ سکه می‌گیری (تستی)',copy:'کپی لینک',copied:'کپی شد ✅',refJoined:'دوستم عضو شد (تستی) +۲۰۰',resetDaily:'ریست روزانه/گردونه (ادمین)',achUnlock:'دستاورد باز شد!'},
 en:{daily:'🎁 Daily reward',streak:'day streak',claim:'Claim',claimed:'Claimed today ✅',wheel:'🎡 Lucky wheel',spin:'Spin',spun:'Spun today ✅',lb:'🏆 Leaderboard',byCoins:'Coins',byXP:'XP',byWins:'Wins',you:'You',gift:'🎁 Send a gift',giftUser:'Recipient username…',giftCoins:'Coin amount',sendGift:'Send',giftItem:'Gift an item',code:'🎟️ Gift code',codePh:'Enter gift code…',redeem:'Redeem',genCode:'Generate code (admin)',limited:'⏳ Limited items',stock:'Stock',left:'left',soldOut:'Sold out',auction:'🔨 Auction',curBid:'Current bid',bid:'Bid +10',highest:'You are the highest bidder',outbid:'Someone outbid you!',aucWin:'You won the auction 🎉',aucLose:'Auction ended, you did not win',ach:'🏅 Achievements',hist:'🧾 Purchase history',clearHist:'Clear',noHist:'No purchases yet',fav:'❤️ Favorites',cart:'🛒 Cart',checkout:'Buy all',total:'Total',empty:'Empty',ref:'👥 Invite friends',refDesc:'Share your link; each friend who joins gives you 200 coins (test)',copy:'Copy link',copied:'Copied ✅',refJoined:'Friend joined (test) +200',resetDaily:'Reset daily/wheel (admin)',achUnlock:'Achievement unlocked!'}};
-const THEMES={'theme-ember':['#ff7a3d','#d9501a'],'theme-mint':['#3fe0b5','#1fa882'],'theme-rose':['#ff6b9d','#d93a74'],
-'theme-ocean':['#38bdf8','#0369a1'],'theme-mono':['#a3a3a3','#525252'],'theme-candy':['#f472b6','#a855f7'],
-'theme-blood':['#e11d48','#7f1d1d'],'theme-gold':['#ffb648','#b45309'],
-'theme-ice':['#7dd3fc','#0369a1'],'theme-toxic':['#84cc16','#3f6212'],
-'theme-lava':['#f97316','#7c2d12'],'theme-galaxy':['#7c3aed','#db2777']};
+const THEMES=(window.NOIR_UI&&window.NOIR_UI.THEMES)||{};
 const PF_ART={
 'pf-game-neon':'<path d="M12 100C14 76 32 68 50 68s36 8 38 32z" fill="#0d0a16"/><path d="M50 10C29 10 22 32 25 56l4 14h7l-3-22c0-14 7-22 17-22s17 8 17 22l-3 22h7l4-14c3-24-4-46-25-46z" fill="#172554"/><ellipse cx="50" cy="47" rx="19" ry="21" fill="#e9dcc9"/><path d="M31 40c2-11 9-16 19-16s17 5 19 16c-6-5-12-7-19-7s-13 2-19 7z" fill="#0d0a16"/><circle cx="42" cy="47" r="2.8" fill="#0ea5e9"/><circle cx="58" cy="47" r="2.8" fill="#0ea5e9"/><path d="M43 57q7 5 14 0" stroke="#5b3d33" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M29 48a21 21 0 0 1 42 0" stroke="#0f172a" stroke-width="6" fill="none"/><rect x="24" y="44" width="11" height="18" rx="5" fill="#22d3ee"/><rect x="65" y="44" width="11" height="18" rx="5" fill="#22d3ee"/><path d="M70 62q0 8-11 9" stroke="#0f172a" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="57" cy="71" r="3" fill="#22d3ee"/>',
 'pf-game-arcade':'<path d="M12 100C14 76 32 68 50 68s36 8 38 32z" fill="#0d0a16"/><rect x="27" y="12" width="46" height="60" rx="8" fill="#7c2d12"/><rect x="32" y="17" width="36" height="30" rx="5" fill="#0f172a"/><circle cx="43" cy="30" r="3.4" fill="#3fe0b5"/><circle cx="57" cy="30" r="3.4" fill="#3fe0b5"/><path d="M42 40h16" stroke="#3fe0b5" stroke-width="3" stroke-linecap="round" stroke-dasharray="4 3"/><circle cx="40" cy="58" r="4" fill="#e11d48"/><circle cx="54" cy="58" r="4" fill="#facc15"/><circle cx="66" cy="58" r="3" fill="#38bdf8"/><path d="M36 72v-8" stroke="#e5e7eb" stroke-width="3.4" stroke-linecap="round"/><circle cx="36" cy="61" r="4.4" fill="#e11d48"/>',
@@ -139,13 +135,13 @@ const XTR = {
 
 /* ------------------------------------------------ module state */
 const UI = {cat: 'all', query: '', sort: '', ownedOnly: false, board: 'coins',
-  adminItem: '', giftCode: ''};
+  adminItem: '', giftCode: '', view: 'shop', menu: false};
 let wheelDeg = 0, wheelSpinning = false, busy = false, gradSeq = 0;
 const expiredSeen = new Set();
 
 const NOIRX = {
   state: null,
-  load, applyPrefs, t, shopHTML, homeHTML, profileHTML, adminHTML,
+  load, applyPrefs, t, shopHTML, homeHTML, profileHTML, adminHTML, UI, CATKEYS,
   avatarHTML, profileArt, handle,
 };
 window.NOIRX = NOIRX;
@@ -205,6 +201,14 @@ function itemName(it) {
 }
 function toast(msg) { if (window.NOIR && window.NOIR.toast) window.NOIR.toast(msg); }
 function render() { if (window.NOIR && window.NOIR.render) window.NOIR.render(); }
+function dd(o) { return window.NOIR_UI.dropdownHTML(o); }
+function themeAccent(id) { const p = THEMES[id]; return p ? p[0] : ''; }
+function allItemOptions(withNone) {
+  const opts = withNone ? [{value: '', label: '— بدون آیتم'}] : [];
+  CATKEYS.forEach(c => catalog().filter(it => it.cat === c).forEach(it =>
+    opts.push({value: it.id, label: `${catName(c)} — ${itemName(it)}`})));
+  return opts;
+}
 
 /* ------------------------------------------------ prefs / load */
 function applyPrefs() {
@@ -213,16 +217,7 @@ function applyPrefs() {
   root.lang = l;
   root.dir = L[2];
   root.dataset.mode = mode();
-  const th = THEMES[eqOf(me()).theme];
-  if (th) {
-    root.style.setProperty('--accent', th[0]);
-    root.style.setProperty('--accent-2', th[1]);
-    root.style.setProperty('--accent2', th[1]);
-  } else {
-    root.style.removeProperty('--accent');
-    root.style.removeProperty('--accent-2');
-    root.style.removeProperty('--accent2');
-  }
+  if (window.NOIR_UI) window.NOIR_UI.applyTheme(eqOf(me()).theme, mode());
 }
 
 function setState(s) {
@@ -378,7 +373,7 @@ function previewHTML() {
   const m = me(), eq = eqOf(m);
   const badge = eq.badge ? extraOf(eq.badge) : null;
   const lvl = m.level && typeof m.level === 'object' ? m.level : null;
-  return `<div class="card x-preview ${eq.glow ? 'glow-' + esc(eq.glow) : ''} ${eq.bg ? 'bg-' + esc(eq.bg) : ''}" id="x-preview">
+  return `<div class="card x-preview ${eq.glow ? 'glow-' + esc(eq.glow) : ''} ${eq.bg ? 'bg-' + esc(eq.bg) : ''}" id="x-preview"${themeAccent(eq.theme) ? ` style="border-color:color-mix(in srgb,${themeAccent(eq.theme)} 45%,var(--line));background:linear-gradient(155deg,color-mix(in srgb,${themeAccent(eq.theme)} 20%,var(--night)),var(--night) 65%)"` : ''}>
     <div class="row">${avatarHTML(eq, 72, m.avatar_id)}
       <div class="grow">
         <b class="${eq.name ? 'name-' + esc(eq.name) : ''}" style="font-size:20px">${esc(m.display_name || 'NOIR')}</b>
@@ -458,7 +453,7 @@ function gridHTML() {
   return cats.map(c => {
     const items = list.filter(i => i.cat === c);
     if (!items.length) return '';
-    return `<div class="head"><h2>${esc(catName(c))}</h2></div>`
+    return `<div class="head" id="x-catsec-${c}"><h2>${esc(catName(c))}</h2></div>`
       + `<div class="items">${items.map(itemCard).join('')}</div>`;
   }).join('');
 }
@@ -527,7 +522,7 @@ function extrasHTML() {
         ${[['coins', t('byCoins')], ['xp', t('byXP')], ['wins', t('byWins')]].map(([k, label]) =>
           `<button class="chip" data-act="x-board" data-id="${k}" aria-pressed="${UI.board === k}">${esc(label)}</button>`).join('')}
       </div>
-      ${board.length ? board.map((e, i) => `<div class="x-lbrow ${e.me ? 'me' : ''}">
+      ${board.length ? board.map((e, i) => `<div class="x-lbrow ${e.me ? 'me' : ''}"${e.equipped && themeAccent(e.equipped.theme) ? ` style="border-inline-start:3px solid ${themeAccent(e.equipped.theme)};padding-inline-start:8px;border-radius:10px;background:color-mix(in srgb,${themeAccent(e.equipped.theme)} 8%,transparent)"` : ''}>
           <span class="x-rk">${medal[i] || num(i + 1)}</span>
           ${avatarHTML(e.equipped || {}, 36, e.avatar_id, 'sm')}
           <b class="grow ${e.equipped && e.equipped.name ? 'name-' + esc(e.equipped.name) : ''}">${e.equipped && e.equipped.crown ? '👑 ' : ''}${esc(e.name || '')}${e.me ? ` <span class="small muted">(${esc(t('you'))})</span>` : ''}</b>
@@ -555,6 +550,23 @@ function extrasHTML() {
 
   const gift = `<div class="head"><h2>${esc(t('gift'))}</h2></div>
     <div class="card x-card">
+      ${st.is_parham ? `
+      <p class="small" style="color:var(--accent);font-weight:700">👑 هدیه‌ی آزاد پرهام — از موجودی و آیتم‌های خودت کم نمی‌شه، هرچیزی به هرکسی</p>
+      <input id="x-gift-target" class="input" style="margin-top:10px" placeholder="گیرنده: @نام‌کاربری یا آیدی عددی" autocomplete="off">
+      <div class="x-row" style="margin-top:8px">
+        ${dd({id: 'x-gift-kind', ariaLabel: 'نوع هدیه', value: 'coins',
+          options: [{value: 'coins', label: '🪙 سکه'}, {value: 'xp', label: '⭐ امتیاز'}, {value: 'item', label: '🎁 آیتم'}]})}
+        <input id="x-gift-amt" class="input num grow" type="number" inputmode="numeric" min="0" value="1000"
+          placeholder="مقدار سکه/امتیاز" aria-label="مقدار">
+      </div>
+      <input id="x-gift-item-search" class="input" style="margin-top:8px" data-xinput="x-dd-search"
+        data-menu="x-gift-item-menu" placeholder="🔍 جست‌وجوی آیتم…" autocomplete="off">
+      <div style="margin-top:8px">
+        ${dd({id: 'x-gift-item', ariaLabel: t('giftItem'), value: catalog().length ? catalog()[0].id : '',
+          options: allItemOptions(false)})}
+      </div>
+      <button class="btn primary block" data-act="x-owner-gift" style="margin-top:10px">🎁 بفرست (رایگان)</button>`
+      : `
       <div class="x-row">
         <input id="x-gift-target" class="input" placeholder="${esc(t('giftUser'))}" autocomplete="off">
         <input id="x-gift-amt" class="input num" type="number" inputmode="numeric" min="0" value="100"
@@ -562,11 +574,9 @@ function extrasHTML() {
       </div>
       <button class="btn primary block" data-act="x-gift" data-kind="coins" style="margin-top:8px">${esc(t('sendGift'))} 🪙</button>
       <div class="x-row" style="margin-top:10px">
-        <select id="x-gift-item" class="x-select grow">
-          ${ownedItems.length ? ownedItems.map(it => `<option value="${esc(it.id)}">${esc(itemName(it))}</option>`).join('') : '<option value="">—</option>'}
-        </select>
+        ${dd({id: 'x-gift-item', className: 'grow', ariaLabel: t('giftItem'), value: ownedItems.length ? ownedItems[0].id : '', options: ownedItems.length ? ownedItems.map(it => ({value: it.id, label: itemName(it)})) : [{value: '', label: '—'}]})}
         <button class="btn" data-act="x-gift" data-kind="item">${esc(t('giftItem'))}</button>
-      </div>
+      </div>`}
       <div class="head" style="margin-top:14px"><h2 style="font-size:15px">${esc(t('code'))}</h2></div>
       <div class="x-row">
         <input id="x-redeem-code" class="input" placeholder="${esc(t('codePh'))}" autocomplete="off">
@@ -594,15 +604,7 @@ function extrasHTML() {
           : `<button class="chip" data-act="x-buy" data-id="${esc(it.id)}">${num(it.price)} 🪙</button>`}
         <button class="chip" data-act="x-fav" data-id="${esc(it.id)}" data-on="0" aria-label="💔">💔</button>
       </div>`).join('') : `<p class="small muted">${esc(t('empty'))}</p>`}</div>
-    <div class="head"><h2>${esc(t('cart'))}</h2></div>
-    <div class="card x-card">${cartItems.length ? cartItems.map(it => `<div class="x-lbrow">
-        <span class="grow"><b>${esc(itemName(it))}</b></span>
-        <span class="small muted num">${num(it.price)} 🪙</span>
-        <button class="chip" data-act="x-cart" data-id="${esc(it.id)}" data-on="0" aria-label="✖">✖</button>
-      </div>`).join('')
-      + `<div class="x-row" style="margin-top:8px"><b>${esc(t('total'))}: ${num(cartTotal)} 🪙</b>
-          <button class="btn primary" data-act="x-checkout" ${(m.coins || 0) < cartTotal ? 'disabled' : ''}>${esc(t('checkout'))}</button></div>`
-      : `<p class="small muted">${esc(t('empty'))}</p>`}</div>`;
+`;
 
   const referral = `<div class="head"><h2>${esc(t('ref'))}</h2></div>
     <div class="card x-card">
@@ -630,23 +632,70 @@ function extrasHTML() {
   return dailyWheel + leaderboard + limited + auction + gift + achievements + favCart + referral + history;
 }
 
+function cartCount() { return ((NOIRX.state && NOIRX.state.cart) || []).length; }
+
+function drawerHTML() {
+  if (!UI.menu) return '';
+  const counts = {};
+  catalog().forEach(it => { if (!it.hidden) counts[it.cat] = (counts[it.cat] || 0) + 1; });
+  return `<div class="x-drawer-scrim" data-act="x-menu-close"></div>
+  <aside class="x-drawer" role="dialog" aria-label="${esc(t('shop'))}">
+    <div class="x-drawer-head"><h2>☰ ${esc(t('shop'))}</h2>
+      <button class="x-iconbtn" data-act="x-menu-close" aria-label="✖">✖</button></div>
+    <button class="x-drawer-link" data-act="x-menu-cart">🛒 <span>${esc(t('cart').replace('🛒 ', ''))}</span>
+      <span class="x-dcount num">${num(cartCount())}</span></button>
+    <button class="x-drawer-link" data-act="x-menu-cat" data-id="all" aria-current="${UI.cat === 'all'}">✨ <span>${esc(t('all'))}</span></button>
+    ${CATKEYS.map(c => `<button class="x-drawer-link" data-act="x-menu-cat" data-id="${c}" aria-current="${UI.cat === c}">
+      <span>${esc(catName(c))}</span><span class="x-dcount num">${num(counts[c] || 0)}</span></button>`).join('')}
+  </aside>`;
+}
+
+function cartHTML() {
+  const st = NOIRX.state || {}, m = me();
+  const items = (st.cart || []).map(itemById).filter(Boolean);
+  const total = items.reduce((sum, it) => sum + (it.price || 0), 0);
+  return `<section class="x-shop x-cartpage">
+    <div class="x-shophead">
+      <button class="x-iconbtn" data-act="x-cart-back" aria-label="${esc(t('back'))}">➜</button>
+      <h2>${esc(t('cart'))}</h2>
+      <span class="pill num"><span class="coin-ico"></span>${num(m.coins)}</span>
+    </div>
+    <div class="card x-card" style="margin-top:14px">
+      ${items.length ? items.map(it => `<div class="x-cartrow">
+          <div class="x-cartprev">${itemPrev(it)}</div>
+          <div class="grow"><b>${esc(itemName(it))}</b>
+            <div class="small muted">${esc(catName(it.cat))}</div></div>
+          <span class="small muted num">${num(it.price)} 🪙</span>
+          <button class="chip" data-act="x-cart" data-id="${esc(it.id)}" data-on="0" aria-label="✖">✖</button>
+        </div>`).join('')
+        + `<div class="x-carttotal"><b>${esc(t('total'))}: ${num(total)} 🪙</b>
+            <button class="btn primary" data-act="x-checkout" ${(m.coins || 0) < total ? 'disabled' : ''}>${esc(t('checkout'))}</button></div>
+           ${(m.coins || 0) < total ? `<p class="small" style="color:var(--lose);margin-top:8px">${esc(t('insufficient'))}</p>` : ''}`
+        : `<p class="small muted" style="text-align:center;padding:18px 0">${esc(t('empty'))} 🛒</p>
+           <button class="btn primary block" data-act="x-cart-back">${esc(t('openShop'))}</button>`}
+    </div>
+  </section>`;
+}
+
 function shopHTML() {
   if (!NOIRX.state) return '<section><div class="empty">…</div></section>';
+  if (UI.view === 'cart') return cartHTML();
   const m = me();
   return `<section class="x-shop">
     ${announcementHTML()}
     ${previewHTML()}
-    <div class="row sb" style="margin-top:14px"><h2>${esc(t('shop'))}</h2>
-      <span class="pill num"><span class="coin-ico"></span>${num(m.coins)}</span></div>
+    <div class="x-shophead">
+      <button class="x-iconbtn" data-act="x-menu" aria-label="☰">☰</button>
+      <h2>${esc(t('shop'))}</h2>
+      <button class="x-iconbtn" data-act="x-cart-open" aria-label="${esc(t('cart'))}">🛒${cartCount() ? `<span class="x-cartbadge num">${num(cartCount())}</span>` : ''}</button>
+      <span class="pill num"><span class="coin-ico"></span>${num(m.coins)}</span>
+    </div>
     <p class="small muted" style="margin:6px 2px 10px">${esc(t('desc'))}</p>
     <div class="x-row x-toolbar">
       <input id="x-search" class="input grow" data-xinput="x-search" value="${esc(UI.query)}"
         placeholder="${esc(t('search'))}" autocomplete="off" aria-label="${esc(t('search'))}">
-      <select id="x-sort" class="x-select" data-xchange="x-sort" aria-label="${esc(t('sortDef'))}">
-        <option value="" ${UI.sort === '' ? 'selected' : ''}>${esc(t('sortDef'))}</option>
-        <option value="lo" ${UI.sort === 'lo' ? 'selected' : ''}>${esc(t('sortLo'))}</option>
-        <option value="hi" ${UI.sort === 'hi' ? 'selected' : ''}>${esc(t('sortHi'))}</option>
-      </select>
+      ${dd({id: 'x-sort', xchange: 'x-sort', ariaLabel: t('sortDef'), value: UI.sort,
+        options: [{value: '', label: t('sortDef')}, {value: 'lo', label: t('sortLo')}, {value: 'hi', label: t('sortHi')}]})}
       <button class="chip" data-act="x-owned" aria-pressed="${UI.ownedOnly}">${esc(t('ownedOnly'))}</button>
     </div>
     <div class="chips x-chips">
@@ -655,6 +704,7 @@ function shopHTML() {
     </div>
     <div id="x-grid">${gridHTML()}</div>
     ${extrasHTML()}
+    ${drawerHTML()}
   </section>`;
 }
 
@@ -682,9 +732,7 @@ function profileHTML() {
   return `<div class="head"><h2>${esc(t('langLabel'))} / ${esc(t('modeLabel'))}</h2></div>
     <div class="card x-card">
       <div class="x-row">
-        <select id="x-lang" class="x-select grow" data-xchange="x-lang" aria-label="${esc(t('langLabel'))}">
-          ${LANGS.map(([code, label]) => `<option value="${code}" ${lang() === code ? 'selected' : ''}>${esc(label)}</option>`).join('')}
-        </select>
+        ${dd({id: 'x-lang', className: 'grow', xchange: 'x-lang', ariaLabel: t('langLabel'), value: lang(), options: LANGS.map(([code, label]) => ({value: code, label}))})}
         <button class="btn" data-act="x-mode">${mode() === 'dark' ? '☀️ ' + esc(t('light')) : '🌙 ' + esc(t('dark'))}</button>
       </div>
       <div class="kv" style="margin-top:8px"><span>${esc(t('yourCode'))}</span>
@@ -714,9 +762,7 @@ function adminHTML() {
     ${stats ? `<div class="x-stats">${stats}</div>` : ''}
 
     <label class="x-label" for="x-adm-item">${esc(t('pickItem'))}</label>
-    <select id="x-adm-item" class="x-select" data-xchange="x-admin-item">
-      ${items.map(it => `<option value="${esc(it.id)}" ${it.id === UI.adminItem ? 'selected' : ''}>${esc(itemName(it))} (${esc(catName(it.cat))})${it.hidden ? ' 🚫' : ''}${it.limited ? ' ⏳' : ''}</option>`).join('')}
-    </select>
+    ${dd({id: 'x-adm-item', xchange: 'x-admin-item', ariaLabel: t('pickItem'), value: UI.adminItem, options: items.map(it => ({value: it.id, label: `${itemName(it)} (${catName(it.cat)})${it.hidden ? ' 🚫' : ''}${it.limited ? ' ⏳' : ''}`}))})}
     <div class="x-grid2">
       <div><label class="x-label" for="x-adm-price">${esc(t('newPrice'))}</label>
         <input id="x-adm-price" class="input num" type="number" inputmode="numeric" min="0"
@@ -743,14 +789,39 @@ function adminHTML() {
       <button class="btn" data-act="x-admin-ann">${esc(t('apply'))}</button>
     </div>
 
+    <label class="x-label">🎟️ ساخت کد هدیه — سکه و/یا امتیاز و/یا آیتم</label>
     <div class="x-grid2">
-      <div><label class="x-label" for="x-adm-giftamt">${esc(t('giftAmt'))}</label>
-        <input id="x-adm-giftamt" class="input num" type="number" inputmode="numeric" min="0" value="250"></div>
-      <div><label class="x-label">&nbsp;</label>
-        <button class="btn block" data-act="x-admin-giftcode">${esc(t('genCode'))}</button></div>
+      <input id="x-adm-giftcode-text" class="input ltr" placeholder="کد دلخواه (خالی = خودکار)" autocomplete="off">
+      <input id="x-adm-giftamt" class="input num" type="number" inputmode="numeric" min="0" value="250" placeholder="سکه" aria-label="سکه">
+    </div>
+    <div class="x-grid2" style="margin-top:8px">
+      <input id="x-adm-giftxp" class="input num" type="number" inputmode="numeric" min="0" value="0" placeholder="امتیاز XP" aria-label="امتیاز">
+      <input id="x-adm-giftuses" class="input num" type="number" inputmode="numeric" min="1" value="1" placeholder="چند نفر؟" aria-label="تعداد نفر">
+    </div>
+    <input id="x-adm-giftitem-search" class="input" style="margin-top:8px" data-xinput="x-dd-search"
+      data-menu="x-adm-giftitem-menu" placeholder="🔍 جست‌وجوی آیتم کد…" autocomplete="off">
+    <div style="margin-top:8px">
+      ${dd({id: 'x-adm-giftitem', ariaLabel: 'آیتم کد هدیه', value: '', options: allItemOptions(true)})}
+    </div>
+    <div class="x-row" style="margin-top:8px">
+      ${dd({id: 'x-adm-giftexp', className: 'grow', ariaLabel: 'انقضا', value: '0',
+        options: [{value: '0', label: '♾️ بدون انقضا'}, {value: '1', label: '⏳ ۱ ساعت'},
+          {value: '24', label: '⏳ ۲۴ ساعت'}, {value: '168', label: '⏳ ۷ روز'},
+          {value: '720', label: '⏳ ۳۰ روز'}]})}
+      <button class="btn primary" data-act="x-admin-giftcode">${esc(t('genCode'))}</button>
     </div>
     ${UI.giftCode ? `<p class="small" style="margin:8px 0">🎟️ <b class="ltr">${esc(UI.giftCode)}</b>
       <button class="chip" data-act="x-copy" data-copy="${esc(UI.giftCode)}">${esc(t('copy'))}</button></p>` : ''}
+    ${(st.gift_codes || []).length ? `<label class="x-label">کدهای موجود</label>` + st.gift_codes.map(gc => {
+        const it = gc.item_id ? itemById(gc.item_id) : null;
+        const exp = gc.expires_at ? new Date(gc.expires_at * 1000).toLocaleString('fa-IR') : 'بدون انقضا';
+        const parts = [gc.coins ? num(gc.coins) + ' 🪙' : '', gc.xp ? num(gc.xp) + ' ⭐' : '',
+          it ? itemName(it) : ''].filter(Boolean).join(' + ');
+        return `<div class="x-lbrow"><span class="grow small"><b class="ltr">${esc(gc.code)}</b> — ${esc(parts)}
+          <span class="muted">• ${num(gc.used)}/${num(gc.max_uses)} نفر • تا ${esc(exp)}${gc.active ? '' : ' • 🚫 غیرفعال'}</span></span>
+          <button class="chip" data-act="x-code-toggle" data-id="${esc(gc.code)}" data-on="${gc.active ? 0 : 1}">${gc.active ? 'غیرفعال' : 'فعال'}</button>
+          <button class="chip" data-act="x-code-delete" data-id="${esc(gc.code)}">🗑️</button></div>`;
+      }).join('') : ''}
 
     <div class="x-grid2">
       <div><label class="x-label" for="x-adm-stock">${esc(t('limitedStock'))}</label>
@@ -772,12 +843,8 @@ function adminHTML() {
     </div>
     <input id="x-adm-cdesc" class="input" style="margin-top:8px" placeholder="${esc(t('customDesc'))}">
     <div class="x-grid2" style="margin-top:8px">
-      <select id="x-adm-ccat" class="x-select" aria-label="${esc(t('category'))}">
-        ${CATKEYS.filter(c => c !== 'bundle').map(c => `<option value="${c}">${esc(catName(c))}</option>`).join('')}
-      </select>
-      <select id="x-adm-crar" class="x-select" aria-label="${esc(t('rarity'))}">
-        ${['common', 'rare', 'epic', 'legendary'].map(x => `<option value="${x}">${esc(rarName(x))}</option>`).join('')}
-      </select>
+      ${dd({id: 'x-adm-ccat', ariaLabel: t('category'), value: 'profile', options: CATKEYS.filter(c => c !== 'bundle').map(c => ({value: c, label: catName(c)}))})}
+      ${dd({id: 'x-adm-crar', ariaLabel: t('rarity'), value: 'common', options: ['common', 'rare', 'epic', 'legendary'].map(x => ({value: x, label: rarName(x)}))})}
     </div>
     <button class="btn primary block" data-act="x-admin-custom-add" style="margin-top:8px">${esc(t('addItem'))}</button>
 
@@ -883,8 +950,29 @@ async function handle(act, d, el) {
     switch (act) {
       /* local UI state */
       case 'x-cat': UI.cat = d.id || 'all'; renderGrid(); return true;
+      case 'x-menu': UI.menu = true; render(); return true;
+      case 'x-menu-close': UI.menu = false; render(); return true;
+      case 'x-menu-cart': UI.menu = false; UI.view = 'cart'; render(); window.scrollTo(0, 0); return true;
+      case 'x-cart-open': UI.view = 'cart'; render(); window.scrollTo(0, 0); return true;
+      case 'x-cart-back': UI.view = 'shop'; render(); return true;
+      case 'x-menu-cat': {
+        UI.menu = false; UI.view = 'shop'; UI.cat = d.id || 'all';
+        UI.query = ''; UI.ownedOnly = false; render();
+        requestAnimationFrame(() => {
+          const sec = document.getElementById('x-catsec-' + UI.cat) || $('#x-grid');
+          if (sec && sec.scrollIntoView) sec.scrollIntoView({behavior: 'smooth', block: 'start'});
+        });
+        return true;
+      }
       case 'x-owned': UI.ownedOnly = !UI.ownedOnly; renderGrid(); return true;
       case 'x-search': UI.query = el ? el.value : ''; renderGrid(); return true;
+      case 'x-dd-search': {
+        const menu = document.getElementById(d.menu || '');
+        const q = (el ? el.value : '').trim().toLowerCase();
+        if (menu) menu.querySelectorAll('[data-noir-dd-opt]').forEach(o =>
+          o.style.display = !q || o.textContent.toLowerCase().includes(q) ? '' : 'none');
+        return true;
+      }
       case 'x-sort': UI.sort = el ? el.value : ''; renderGrid(); return true;
       case 'x-board': UI.board = d.id || 'coins'; render(); return true;
       case 'x-goto': if (window.NOIR.go) window.NOIR.go(d.id || 'store'); return true;
@@ -1000,13 +1088,25 @@ async function handle(act, d, el) {
         }
         return true;
       }
+      case 'x-owner-gift': {
+        const target = val('#x-gift-target');
+        const kind = val('#x-gift-kind') || 'coins';
+        if (!target) { toast(t('fillFields')); return true; }
+        const body = {target, kind};
+        if (kind === 'item') body.item_id = val('#x-gift-item');
+        else body.amount = intVal('#x-gift-amt');
+        if (kind !== 'item' && !body.amount) { toast(t('fillFields')); return true; }
+        await post('/api/x/gift', body, '🎁 هدیه فرستاده شد (بدون کم شدن از تو)');
+        return true;
+      }
       case 'x-redeem': {
         const code = val('#x-redeem-code');
         if (!code) { toast(t('fillFields')); return true; }
         const r = await post('/api/x/redeem', {code}, null, {sfx: 'coin'});
         if (r) {
           const c = r.coins ?? r.amount ?? (r.reward && r.reward.coins);
-          toast(c ? `🎟️ +${num(c)} 🪙` : t('redeemed'));
+          const xpv = r.reward && r.reward.xp;
+          toast(c || xpv ? `🎟️ ${c ? '+' + num(c) + ' 🪙 ' : ''}${xpv ? '+' + num(xpv) + ' ⭐' : ''}` : t('redeemed'));
           flyCoins(el);
         }
         return true;
@@ -1066,13 +1166,24 @@ async function handle(act, d, el) {
         return true;
       }
       case 'x-admin-giftcode': {
-        const amount = Math.max(0, intVal('#x-adm-giftamt'));
-        const r = await post('/api/x/admin', {action: 'gift_code', coins: amount, amount, uses: 1}, null);
-        const code = r && (r.code || r.gift_code || (r.state && r.state.gift_code));
+        const r = await post('/api/x/admin', {action: 'gift_code',
+          code: val('#x-adm-giftcode-text'),
+          coins: Math.max(0, intVal('#x-adm-giftamt')),
+          xp: Math.max(0, intVal('#x-adm-giftxp')),
+          uses: Math.max(1, intVal('#x-adm-giftuses') || 1),
+          item_id: val('#x-adm-giftitem') || null,
+          duration_hours: intVal('#x-adm-giftexp') || 0}, null);
+        const code = r && (r.code || r.gift_code);
         if (code) { UI.giftCode = String(code); render(); toast(`🎟️ ${UI.giftCode}`); }
         else toast(t('codeMade'));
         return true;
       }
+      case 'x-code-toggle':
+        await post('/api/x/admin', {action: 'gift_code_toggle', code: d.id, on: d.on === '1'}, t('saved'));
+        return true;
+      case 'x-code-delete':
+        await post('/api/x/admin', {action: 'gift_code_delete', code: d.id}, t('saved'));
+        return true;
       case 'x-admin-limited': {
         const stock = Math.max(0, intVal('#x-adm-stock'));
         const days = Math.max(1, Math.min(365, intVal('#x-adm-days') || 2));

@@ -38,7 +38,7 @@ input{font:inherit;color:inherit}
 #tabbar{position:fixed;z-index:20;left:0;right:0;bottom:var(--bottom-offset);display:flex;justify-content:center;
   padding:10px 12px calc(10px + var(--safe-b));pointer-events:none}
 #tabbar .bar{pointer-events:auto;display:flex;width:100%;max-width:520px;min-height:66px;padding:6px;border-radius:22px;
-  background:rgba(18,15,28,.82);border:1px solid var(--line2);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+  background:color-mix(in srgb,var(--night) 84%,transparent);border:1px solid var(--line2);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 #tabbar button{flex:1;display:grid;justify-items:center;align-content:center;gap:3px;min-height:54px;padding:8px 0 6px;border-radius:16px;
   color:var(--muted);font-size:12.5px;line-height:1.25;transition:color .15s,background .15s}
 #tabbar button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

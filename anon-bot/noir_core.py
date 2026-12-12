@@ -543,8 +543,12 @@ def buy_item(user: dict, item_id: str, now: float | None = None) -> dict:
         has_equipped = [r for r in con.execute(
             "SELECT item_id FROM noir_inventory WHERE user_id=? AND equipped=1", (uid,))
             if ITEMS.get(r["item_id"], {}).get("cat") == item["cat"]]
+        if item["cat"] == "theme":
+            same = [i for i, v in ITEMS.items() if v["cat"] == "theme"]
+            marks = ",".join("?" * len(same))
+            con.execute(f"UPDATE noir_inventory SET equipped=0 WHERE user_id=? AND item_id IN ({marks})", (uid, *same))
         con.execute("INSERT INTO noir_inventory(user_id,item_id,purchased_at,equipped) VALUES(?,?,?,?)",
-                    (uid, item_id, int(time.time() if now is None else now), 0 if has_equipped else 1))
+                    (uid, item_id, int(time.time() if now is None else now), 1 if item["cat"] == "theme" or not has_equipped else 0))
         return snapshot(con, uid, now)
 
 

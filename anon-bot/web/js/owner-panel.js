@@ -101,7 +101,7 @@
 
   function paintSlider(el) {
     const p = el.value / 10;
-    el.style.background = `linear-gradient(to right,#8a5cff 0%,#9b6cff ${p}%,#2a2440 ${p}%)`;
+    el.style.background = `linear-gradient(to right,var(--accent-2) 0%,var(--accent) ${p}%,var(--dusk2) ${p}%)`;
   }
   function paintCard(kind) {
     const c = O.cards[kind];
@@ -210,7 +210,7 @@
       <input id="own-give-target" class="input num ltr" style="margin-top:10px" inputmode="numeric" placeholder="آیدی عددی کاربر">
       <div class="x-row" style="gap:8px;margin-top:8px">
         <input id="own-give-amount" class="input num grow" inputmode="numeric" placeholder="مقدار (منفی = کم کن)">
-        <select id="own-give-kind" class="x-select"><option value="coins">🪙 سکه</option><option value="xp">⭐ امتیاز</option></select>
+        ${window.NOIR_UI.dropdownHTML({id: 'own-give-kind', ariaLabel: 'نوع', value: 'coins', options: [{value: 'coins', label: '🪙 سکه'}, {value: 'xp', label: '⭐ امتیاز'}]})}
         <button class="btn primary" data-own="give">اعمال</button></div>
       <p class="small muted" style="margin-top:8px">موجودی کاربر هم زیر صفر نمی‌ره.</p>
     </div>

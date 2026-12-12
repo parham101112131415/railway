@@ -203,3 +203,74 @@ html[data-mode=light] .frame-shadow-frame{box-shadow:0 0 0 2px var(--ink),0 0 0 
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important}
 }
+
+/* ------------------------------------------------ custom dropdown (no native picker) */
+.noir-dd{position:relative;min-width:0;max-width:100%}
+.noir-dd-btn{width:100%;min-height:46px;display:flex;align-items:center;gap:8px;
+  font:inherit;color:var(--text);background:var(--dusk);border:1px solid var(--line2);
+  border-radius:13px;padding:0 12px;cursor:pointer;text-align:start;
+  transition:border-color .15s ease,background .15s ease,transform .15s ease}
+.noir-dd-btn:active{transform:scale(.98)}
+.noir-dd-btn[aria-expanded=true]{border-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 12%,var(--dusk))}
+.noir-dd-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.noir-dd-chev{color:var(--accent);font-size:13px;transition:transform .2s ease}
+.noir-dd-btn[aria-expanded=true] .noir-dd-chev{transform:rotate(180deg)}
+.noir-dd-menu{position:absolute;z-index:60;top:calc(100% + 6px);inset-inline:0;min-width:min(240px,80vw);
+  max-height:min(320px,55vh);overflow-y:auto;overscroll-behavior:contain;padding:6px;
+  background:linear-gradient(165deg,color-mix(in srgb,var(--accent) 10%,var(--night)),var(--night) 55%);
+  border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line2));border-radius:16px;
+  box-shadow:0 22px 48px -14px rgba(0,0,0,.75),0 0 0 1px rgba(0,0,0,.25);
+  opacity:0;transform:translateY(-6px) scale(.98);transform-origin:top center;
+  transition:opacity .18s ease,transform .18s ease;scrollbar-width:thin}
+.noir-dd-menu.open{opacity:1;transform:none}
+.noir-dd-menu.up{top:auto;bottom:calc(100% + 6px);transform:translateY(6px) scale(.98);transform-origin:bottom center}
+.noir-dd-menu.up.open{transform:none}
+.noir-dd-opt{width:100%;display:flex;align-items:center;gap:8px;text-align:start;
+  padding:11px 10px;border-radius:11px;color:var(--text);font-size:14px;cursor:pointer;
+  transition:background .13s ease}
+.noir-dd-opt:hover,.noir-dd-opt:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent);outline:none}
+.noir-dd-opt[aria-selected=true]{background:color-mix(in srgb,var(--accent) 20%,transparent);font-weight:700}
+.noir-dd-check{width:18px;flex:none;text-align:center;color:var(--accent);font-weight:800}
+
+/* ------------------------------------------------ shop header / hamburger / cart */
+.x-shophead{display:flex;align-items:center;gap:10px;margin-top:14px}
+.x-shophead h2{flex:1;min-width:0}
+.x-iconbtn{position:relative;flex:none;width:44px;height:44px;display:grid;place-items:center;
+  border-radius:14px;background:var(--dusk);border:1px solid var(--line2);color:var(--text);
+  font-size:19px;cursor:pointer;transition:transform .15s ease,border-color .15s ease}
+.x-iconbtn:active{transform:scale(.94)}
+.x-iconbtn:hover{border-color:var(--accent)}
+.x-cartbadge{position:absolute;top:-6px;inset-inline-end:-6px;min-width:20px;height:20px;
+  padding:0 5px;border-radius:999px;display:grid;place-items:center;font-size:11px;font-weight:800;
+  background:linear-gradient(160deg,var(--accent),var(--accent-2));color:#fff;
+  box-shadow:0 4px 12px -3px color-mix(in srgb,var(--accent) 75%,transparent)}
+.x-drawer-scrim{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:x-fadein .2s ease both}
+.x-drawer{position:fixed;z-index:71;top:0;bottom:0;inset-inline-start:0;width:min(300px,84vw);
+  overflow-y:auto;overscroll-behavior:contain;padding:18px 14px calc(18px + var(--safe-b));
+  background:linear-gradient(200deg,color-mix(in srgb,var(--accent) 14%,var(--night)),var(--night) 48%);
+  border-inline-end:1px solid color-mix(in srgb,var(--accent) 35%,var(--line2));
+  box-shadow:24px 0 60px -20px rgba(0,0,0,.8);animation:x-drawerin .26s cubic-bezier(.2,.9,.3,1) both}
+[dir=ltr] .x-drawer{box-shadow:-24px 0 60px -20px rgba(0,0,0,.8)}
+@keyframes x-drawerin{from{transform:translateX(105%)}to{transform:none}}
+[dir=ltr] .x-drawer{animation-name:x-drawerin-ltr}
+@keyframes x-drawerin-ltr{from{transform:translateX(-105%)}to{transform:none}}
+@keyframes x-fadein{from{opacity:0}to{opacity:1}}
+.x-drawer-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.x-drawer-head h2{flex:1}
+.x-drawer-link{width:100%;display:flex;align-items:center;gap:10px;text-align:start;
+  padding:12px;border-radius:13px;color:var(--text);font-size:14.5px;cursor:pointer;
+  transition:background .13s ease,transform .13s ease}
+.x-drawer-link:hover,.x-drawer-link:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent);outline:none}
+.x-drawer-link:active{transform:scale(.98)}
+.x-drawer-link[aria-current=true]{background:color-mix(in srgb,var(--accent) 20%,transparent);
+  border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);font-weight:700}
+.x-drawer-link .x-dcount{margin-inline-start:auto;color:var(--muted);font-size:12px}
+.x-cartpage{animation:x-rise .35s ease both}
+.x-cartrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.x-cartrow:first-child{border-top:0}
+.x-cartprev{flex:none;width:58px;display:grid;place-items:center}
+.x-carttotal{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;
+  border-top:1px solid var(--line2)}
+.x-carttotal b{flex:1;font-size:16px}

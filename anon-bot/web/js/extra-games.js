@@ -202,14 +202,8 @@ function arcadeHTML() {
     <div class="xg-row xg-sb"><b>${g.emo} ${g.name}</b><span class="xg-badge">بازی تخته‌ای</span></div>
     <p class="xg-small xg-muted" style="margin:6px 0 0">${g.desc}</p>
     <div class="xg-row" style="margin-top:10px">
-      <select class="xg-sel xg-grow" id="xg-count-${g.id}" aria-label="تعداد بازیکن ${g.name}">
-        ${g.counts.map(c => `<option value="${c}" ${c === g.def ? 'selected' : ''}>${fa(c)} بازیکن</option>`).join('')}
-      </select>
-      <select class="xg-sel xg-grow" id="xg-mode-${g.id}" aria-label="حریف ${g.name}">
-        <option value="bot">🤖 با ربات</option>
-        <option value="humans">👥 با آدم واقعی</option>
-        <option value="mixed">👥🤖 ترکیبی (دوست + ربات)</option>
-      </select>
+      ${window.NOIR_UI.dropdownHTML({id: 'xg-count-' + g.id, className: 'xg-grow', ariaLabel: 'تعداد بازیکن ' + g.name, value: String(g.def), options: g.counts.map(c => ({value: String(c), label: fa(c) + ' بازیکن'}))})}
+      ${window.NOIR_UI.dropdownHTML({id: 'xg-mode-' + g.id, className: 'xg-grow', ariaLabel: 'حریف ' + g.name, value: 'bot', options: [{value: 'bot', label: '🤖 با ربات'}, {value: 'humans', label: '👥 با آدم واقعی'}, {value: 'mixed', label: '👥🤖 ترکیبی (دوست + ربات)'}]})}
     </div>
     <div class="xg-row" style="margin-top:10px">
       <button class="xg-btn primary xg-grow" data-act="xg-create" data-id="${g.id}">ساخت اتاق</button>

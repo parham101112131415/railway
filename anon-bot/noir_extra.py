@@ -102,6 +102,16 @@ def _ddl(con) -> None:
         if stmt.strip():
             con.execute(stmt)
     # older DBs: blocked predates these columns (shared with the bot)
+    gcols = [r[1] for r in con.execute("PRAGMA table_info(noir_gift_codes)")]
+    for col, ddl in (("xp", "xp INTEGER NOT NULL DEFAULT 0"),
+                     ("max_uses", "max_uses INTEGER NOT NULL DEFAULT 0"),
+                     ("expires_at", "expires_at INTEGER NOT NULL DEFAULT 0"),
+                     ("active", "active INTEGER NOT NULL DEFAULT 1")):
+        if col not in gcols:
+            con.execute(f"ALTER TABLE noir_gift_codes ADD COLUMN {ddl}")
+    con.execute("UPDATE noir_gift_codes SET max_uses=uses_left + "
+                "(SELECT COUNT(*) FROM noir_gift_redeemed r WHERE r.code=noir_gift_codes.code) "
+                "WHERE max_uses=0")
     cols = [r[1] for r in con.execute("PRAGMA table_info(blocked)")]
     for col, ddl in (("blocked_by", "blocked_by INTEGER"),
                      ("blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0"),
@@ -398,8 +408,8 @@ def init_extra(now: float | None = None) -> None:
                 con.execute("INSERT INTO noir_auction(item_id, ends_at) VALUES(?,?)",
                             (pool[0]["id"], int(now) + 24 * 3600))
             _set_setting(con, "seeded_auction", "1")
-        con.execute("INSERT OR IGNORE INTO noir_gift_codes(code, coins, item_id, uses_left, created_by, ts) "
-                    "VALUES('NOIR100', 100, NULL, 1000, NULL, ?)", (int(now),))
+        con.execute("INSERT OR IGNORE INTO noir_gift_codes(code, coins, item_id, uses_left, created_by, ts, xp, max_uses, expires_at, active) "
+                    "VALUES('NOIR100', 100, NULL, 1000, NULL, ?, 0, 1000, 0, 1)", (int(now),))
 
 
 # ---------------------------------------------------------------- state
@@ -519,6 +529,13 @@ def _state(con, uid, now: float) -> dict:
         "admins": sorted(_all_admins(con)) if role == "owner" else [],
         "blocked": _blocked_list(con, now) if role in ("admin", "owner") else [],
         "stats": stats,
+        "gift_codes": ([{
+            "code": r["code"], "coins": r["coins"], "xp": r["xp"], "item_id": r["item_id"],
+            "uses_left": r["uses_left"], "max_uses": r["max_uses"] or r["uses_left"],
+            "used": max(0, (r["max_uses"] or r["uses_left"]) - r["uses_left"]),
+            "expires_at": r["expires_at"], "active": bool(r["active"]), "ts": r["ts"],
+        } for r in con.execute("SELECT * FROM noir_gift_codes ORDER BY ts DESC, code")]
+            if role in ("admin", "owner") else []),
     }
 
 
@@ -583,7 +600,7 @@ def _buy_inner(con, uid, item_id: str, now: float, catalog: dict):
         if item_id in owned:
             raise ApiError(409, "این آیتم رو داری.")
         _charge(con, uid, price)
-        _grant_item(con, uid, item, now)
+        _grant_item(con, uid, item, now, equip=item["cat"] == "theme")
 
     lim = con.execute("SELECT 1 FROM noir_limited WHERE item_id=?", (item_id,)).fetchone()
     if lim:
@@ -689,42 +706,74 @@ def checkout(user: dict, now: float | None = None) -> dict:
 
 # ---------------------------------------------------------------- gifts / codes
 
+def _grant_any_item(con, tid, item, now, catalog):
+    """Grant any catalog item (bundle expands to its parts)."""
+    if item["cat"] == "bundle":
+        parts = [catalog[x] for x in (item.get("extra") or []) if x in catalog]
+        missing = [x for x in parts if x["id"] not in _owned(con, tid)]
+        if not missing:
+            raise ApiError(409, "گیرنده همه‌ی آیتم‌های این پک رو داره.")
+        for part in missing:
+            _grant_item(con, tid, part, now, equip=part["cat"] == "theme")
+        return
+    if item["id"] in _owned(con, tid):
+        raise ApiError(409, "گیرنده این آیتم رو داره.")
+    _grant_item(con, tid, item, now, equip=item["cat"] == "theme")
+
+
 def gift(user: dict, target: str, kind: str, amount=None, item_id=None,
          now: float | None = None) -> dict:
+    """Normal gifting deducts from the sender. Parham's gifting is free:
+    anything (unowned items, coins, XP) with no deduction — server-enforced
+    by PARHAM_ID only; Nima/admins/users keep the normal rules."""
     now = time.time() if now is None else now
     with core.db(write=True) as con:
         _ddl(con)
         uid = core.ensure_profile(con, user, now)
+        parham = core.is_parham(uid)
         row = core._find_target(con, target)
-        if row["user_id"] == uid:
+        if row["user_id"] == uid and not parham:
             raise ApiError(400, "به خودت نمی‌تونی هدیه بدی.")
         tid = _ensure_target_profile(con, row, now)
-        if kind == "coins":
-            amount = _int(amount, 1, 100000, "مبلغ هدیه باید بین ۱ تا ۱۰۰٬۰۰۰ سکه باشه.")
-            _charge(con, uid, amount)
-            _grant_coins(con, tid, amount)
-            _history(con, uid, "gift_out", str(tid), -amount, now)
-            _history(con, tid, "gift_in", str(uid), amount, now)
+        if kind in ("coins", "xp"):
+            if kind == "xp" and not parham:
+                raise ApiError(403, "هدیه‌ی امتیاز فقط مخصوص پرهامه.")
+            amount = _int(amount, 1, 9_000_000_000_000_000 if parham else 100000,
+                          "مبلغ هدیه نامعتبره.")
+            if kind == "coins":
+                if not parham:
+                    _charge(con, uid, amount)
+                _grant_coins(con, tid, amount)
+                _history(con, uid, "owner_gift_out" if parham else "gift_out", str(tid), 0 if parham else -amount, now)
+                _history(con, tid, "gift_in", str(uid), amount, now)
+            else:
+                con.execute("UPDATE users SET xp=xp+? WHERE user_id=?", (amount, tid))
+                _history(con, uid, "owner_gift_out" if parham else "gift_out", f"xp:{tid}", 0, now)
+                _history(con, tid, "gift_in", f"xp:{uid}", 0, now)
         elif kind == "item":
             catalog = _catalog(con)
             item = catalog.get(item_id or "")
             if not item:
                 raise ApiError(404, "این آیتم وجود نداره.")
-            if con.execute("SELECT 1 FROM noir_limited WHERE item_id=?", (item_id,)).fetchone():
-                raise ApiError(403, "آیتم محدود رو نمی‌شه هدیه داد.")
-            if item_id not in _owned(con, uid):
-                raise ApiError(403, "این آیتم رو نداری که هدیه بدی.")
-            if item_id in _owned(con, tid):
-                raise ApiError(409, "گیرنده این آیتم رو داره.")
-            con.execute("DELETE FROM noir_inventory WHERE user_id=? AND item_id=?", (uid, item_id))
-            _grant_item(con, tid, item, now)
-            _history(con, uid, "gift_out", item_id, 0, now)
+            if not parham:
+                if con.execute("SELECT 1 FROM noir_limited WHERE item_id=?", (item_id,)).fetchone():
+                    raise ApiError(403, "آیتم محدود رو نمی‌شه هدیه داد.")
+                if item_id not in _owned(con, uid):
+                    raise ApiError(403, "این آیتم رو نداری که هدیه بدی.")
+                if item_id in _owned(con, tid):
+                    raise ApiError(409, "گیرنده این آیتم رو داره.")
+                con.execute("DELETE FROM noir_inventory WHERE user_id=? AND item_id=?", (uid, item_id))
+                _grant_item(con, tid, item, now, equip=item["cat"] == "theme")
+            else:
+                _grant_any_item(con, tid, item, now, catalog)
+            _history(con, uid, "owner_gift_out" if parham else "gift_out", item_id, 0, now)
             _history(con, tid, "gift_in", item_id, 0, now)
         else:
             raise ApiError(400, "نوع هدیه نامعتبره.")
-        check_achievements(con, uid, now)
-        return {"profile": core.snapshot(con, uid, now), "state": _state(con, uid, now)}
-
+        if not parham:
+            check_achievements(con, uid, now)
+        return {"profile": core.snapshot(con, uid, now), "state": _state(con, uid, now),
+                "free_gift": parham}
 
 def redeem(user: dict, code: str, now: float | None = None) -> dict:
     now = time.time() if now is None else now
@@ -737,6 +786,10 @@ def redeem(user: dict, code: str, now: float | None = None) -> dict:
         row = con.execute("SELECT * FROM noir_gift_codes WHERE code=?", (code,)).fetchone()
         if not row:
             raise ApiError(404, "این کد وجود نداره.")
+        if not row["active"]:
+            raise ApiError(410, "این کد غیرفعال شده.")
+        if row["expires_at"] and row["expires_at"] <= now:
+            raise ApiError(410, "مهلت این کد تموم شده.")
         if row["uses_left"] <= 0:
             raise ApiError(410, "استفاده از این کد تموم شده.")
         if con.execute("SELECT 1 FROM noir_gift_redeemed WHERE code=? AND user_id=?",
@@ -745,7 +798,7 @@ def redeem(user: dict, code: str, now: float | None = None) -> dict:
         item = None
         if row["item_id"]:
             item = _catalog(con).get(row["item_id"])
-            if item and row["item_id"] in _owned(con, uid) and not row["coins"]:
+            if item and row["item_id"] in _owned(con, uid) and not row["coins"] and not row["xp"]:
                 raise ApiError(409, "آیتم این کد رو داری.")
         con.execute("INSERT INTO noir_gift_redeemed(code, user_id) VALUES(?,?)", (code, uid))
         cur = con.execute("UPDATE noir_gift_codes SET uses_left=uses_left-1 "
@@ -754,12 +807,18 @@ def redeem(user: dict, code: str, now: float | None = None) -> dict:
             raise ApiError(410, "استفاده از این کد تموم شده.")
         if row["coins"]:
             _grant_coins(con, uid, row["coins"])
+        if row["xp"]:
+            con.execute("UPDATE users SET xp=xp+? WHERE user_id=?", (row["xp"], uid))
         if item and row["item_id"] not in _owned(con, uid):
-            _grant_item(con, uid, item, now)
+            try:
+                _grant_any_item(con, uid, item, now, _catalog(con))
+            except ApiError:
+                if not row["coins"] and not row["xp"]:
+                    raise
         _history(con, uid, "redeem", code, row["coins"] or 0, now)
         check_achievements(con, uid, now)
         return {"profile": core.snapshot(con, uid, now), "state": _state(con, uid, now),
-                "reward": {"coins": row["coins"] or 0, "item_id": row["item_id"]}}
+                "reward": {"coins": row["coins"] or 0, "xp": row["xp"] or 0, "item_id": row["item_id"]}}
 
 
 # ---------------------------------------------------------------- wheel / auction / referral
@@ -894,16 +953,23 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
             text = str(body.get("text") or "")[:200]
             _set_setting(con, "announcement", text)
         elif action == "gift_code":
-            coins = _int(body.get("coins", 0), 0, 1_000_000, "مبلغ کد نامعتبره.")
+            coins = _int(body.get("coins", 0), 0, 1_000_000_000, "مبلغ کد نامعتبره.")
+            xp = _int(body.get("xp", 0), 0, 1_000_000_000, "امتیاز کد نامعتبره.")
             uses = _int(body.get("uses", 1), 1, 100_000, "تعداد استفاده نامعتبره.")
             item_id = body.get("item_id") or None
             if item_id and item_id not in catalog:
                 raise ApiError(404, "این آیتم وجود نداره.")
-            if not coins and not item_id:
-                raise ApiError(400, "کد باید سکه یا آیتم داشته باشه.")
+            if not coins and not xp and not item_id:
+                raise ApiError(400, "کد باید سکه، امتیاز یا آیتم داشته باشه.")
+            expires_at = 0
+            if body.get("expires_at"):
+                expires_at = _int(body.get("expires_at"), 0, 4102444800, "تاریخ انقضا نامعتبره.")
+            elif body.get("duration_hours"):
+                hours = _int(body.get("duration_hours"), 1, 24 * 365, "مدت کد نامعتبره.")
+                expires_at = int(now) + hours * 3600
             code = str(body.get("code") or "").strip().upper()
             if code:
-                if not code.replace("-", "").isalnum() or len(code) > 32:
+                if not code.replace("-", "").replace("_", "").isalnum() or len(code) > 32:
                     raise ApiError(400, "کد نامعتبره.")
                 if con.execute("SELECT 1 FROM noir_gift_codes WHERE code=?", (code,)).fetchone():
                     raise ApiError(409, "این کد قبلاً ساخته شده.")
@@ -914,8 +980,20 @@ def admin(user: dict, body: dict, now: float | None = None) -> dict:
                     if not con.execute("SELECT 1 FROM noir_gift_codes WHERE code=?",
                                        (code,)).fetchone():
                         break
-            con.execute("INSERT INTO noir_gift_codes(code, coins, item_id, uses_left, created_by, ts) "
-                        "VALUES(?,?,?,?,?,?)", (code, coins, item_id, uses, uid, int(now)))
+            con.execute("INSERT INTO noir_gift_codes(code, coins, item_id, uses_left, created_by, ts, xp, max_uses, expires_at, active) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,1)",
+                        (code, coins, item_id, uses, uid, int(now), xp, uses, expires_at))
+            out["code"] = code
+        elif action in ("gift_code_toggle", "gift_code_delete"):
+            code = str(body.get("code") or "").strip().upper()
+            if not con.execute("SELECT 1 FROM noir_gift_codes WHERE code=?", (code,)).fetchone():
+                raise ApiError(404, "این کد وجود نداره.")
+            if action == "gift_code_delete":
+                con.execute("DELETE FROM noir_gift_codes WHERE code=?", (code,))
+                con.execute("DELETE FROM noir_gift_redeemed WHERE code=?", (code,))
+            else:
+                con.execute("UPDATE noir_gift_codes SET active=? WHERE code=?",
+                            (1 if body.get("on") else 0, code))
             out["code"] = code
         elif action == "limited":
             item = need_item()
