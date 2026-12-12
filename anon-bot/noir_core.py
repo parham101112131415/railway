@@ -144,6 +144,7 @@ def _add_column(con, table: str, column: str, ddl: str) -> None:
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=10, isolation_level=None)
+    con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA busy_timeout=10000")
@@ -202,8 +203,45 @@ def init_db() -> None:
         _add_column(con, "blocked", "blocked_by", "blocked_by INTEGER")
         _add_column(con, "blocked", "blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0")
         _add_column(con, "blocked", "reason", "reason TEXT NOT NULL DEFAULT ''")
+        _revert_nima_self_grant(con)
     finally:
         con.close()
+
+
+def _revert_nima_self_grant(con) -> None:
+    """One-time revert (Parham's order 2026-12-12): Nima admin-granted
+    himself 1000 coins + 10000 XP at 17:47 Tehran; take exactly that back,
+    floored at 0. Settings-flag guarded inside one transaction, so it runs
+    exactly once and never again on redeploy/restart."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        if con.execute("SELECT 1 FROM settings WHERE key='revert_nima_self_grant_20261212'").fetchone():
+            con.execute("COMMIT")
+            return
+        applied_coins = applied_xp = 0
+        row = con.execute(
+            "SELECT COALESCE(p.coins, 0) AS coins, u.xp FROM users u "
+            "LEFT JOIN noir_profiles p ON p.user_id=u.user_id WHERE u.user_id=8779230094").fetchone()
+        if row:
+            applied_coins = -min(1000, max(0, row["coins"]))
+            applied_xp = -min(10000, max(0, row["xp"]))
+            if applied_coins:
+                con.execute("UPDATE noir_profiles SET coins=coins+? WHERE user_id=8779230094",
+                            (applied_coins,))
+            if applied_xp:
+                con.execute("UPDATE users SET xp=xp+? WHERE user_id=8779230094", (applied_xp,))
+            con.execute("INSERT INTO noir_admin_log(ts, admin_id, target_id, coins, xp) "
+                        "VALUES(?,?,?,?,?)",
+                        (int(time.time()), parham_id(), 8779230094, applied_coins, applied_xp))
+        con.execute("INSERT INTO settings(key, value) VALUES('revert_nima_self_grant_20261212', ?)",
+                    (f"coins={applied_coins},xp={applied_xp}",))
+        con.execute("COMMIT")
+    except BaseException:
+        try:
+            con.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
 
 
 def blocked_now(uid: int, now: float | None = None) -> bool:
@@ -764,6 +802,16 @@ def _require_owner(con, user: dict) -> int:
     return uid
 
 
+def _require_parham(con, user: dict) -> int:
+    """Coin/XP granting is Parham-only (his standing order) — the other
+    owner and panel admins get 403, same as regular users."""
+    uid = int(user["id"])
+    if not is_parham(uid):
+        raise ApiError(403, "سکه و امتیاز دادن فقط مخصوص پرهامه.")
+    ensure_profile(con, user)
+    return uid
+
+
 def _find_target(con, target: str):
     t = (target or "").strip().lstrip("@")
     if not t:
@@ -807,7 +855,7 @@ def admin_grant(user: dict, target: str, coins: int, xp: int, now: float | None 
         raise ApiError(400, f"حداکثر {MAX_GRANT_COINS:,} سکه و {MAX_GRANT_XP:,} XP در هر بار.")
     now = int(time.time() if now is None else now)
     with db(write=True) as con:
-        admin_id = _require_owner(con, user)
+        admin_id = _require_parham(con, user)
         row = _find_target(con, target)
         tid = row["user_id"]
         con.execute("INSERT OR IGNORE INTO noir_profiles(user_id, display_name, coins, created_at) VALUES(?,?,?,?)",

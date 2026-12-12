@@ -428,9 +428,8 @@ function adminLogHTML() {
 }
 function adminPage() {
   const chip = (c, x, t) => `<button class="chip" data-act="admin-preset" data-c="${c}" data-x="${x}">${t}</button>`;
-  return `<section>
-    <div class="gbar" style="margin-top:4px"><button class="iconbtn" data-act="tab" data-id="profile" aria-label="بازگشت" style="transform:scaleX(-1)">${ICON.back}</button><h2 class="grow">پنل مالک</h2></div>
-    <div class="card">
+  const canGrant = !!(S.me && S.me.is_parham); // coin/XP granting is Parham-only
+  const grantCard = canGrant ? `<div class="card">
       <label class="small muted" for="adm-target">کاربر (آیدی عددی یا یوزرنیم)</label>
       <div class="row" style="margin:6px 0 14px"><input id="adm-target" class="input ltr" placeholder="123456789 یا @username" autocomplete="off" inputmode="text">
         <button class="btn" data-act="admin-self">خودم</button></div>
@@ -444,12 +443,16 @@ function adminPage() {
       <div class="kv"><span>به کاربر پیام بده</span><button class="switch" role="switch" id="adm-notify" aria-checked="${S.admin.notify}" aria-label="اطلاع‌رسانی" data-act="admin-notify"></button></div>
       <p class="small muted" style="margin:6px 0 12px">با دکمه‌ی ➖ کم کردن انتخاب کن؛ لازم نیست منفی تایپ کنی. موجودی هیچ‌وقت زیر صفر نمی‌ره.</p>
       <button class="btn primary block" data-act="admin-send">${S.admin.mode === 'sub' ? '➖ کم کن' : '➕ ارسال'}</button>
-    </div>
+    </div>` : '';
+  const grantLog = canGrant ? `<div class="head"><h2>آخرین ارسال‌ها</h2></div><div class="card" id="adm-log">${adminLogHTML()}</div>` : '';
+  return `<section>
+    <div class="gbar" style="margin-top:4px"><button class="iconbtn" data-act="tab" data-id="profile" aria-label="بازگشت" style="transform:scaleX(-1)">${ICON.back}</button><h2 class="grow">پنل مالک</h2></div>
+    ${grantCard}
     ${window.NOIRX && window.NOIRX.state ? window.NOIRX.adminHTML() : ''}
     <div class="head"><h2>کاربران</h2></div>
     <div class="card"><input id="adm-q" class="input" placeholder="جست‌وجوی اسم، یوزرنیم یا آیدی" autocomplete="off" style="margin-bottom:6px">
       <div id="adm-users">${adminUsersHTML()}</div></div>
-    <div class="head"><h2>آخرین ارسال‌ها</h2></div><div class="card" id="adm-log">${adminLogHTML()}</div>
+    ${grantLog}
 </section>`;
 }
 async function adminLoad(q = '') {
@@ -715,8 +718,8 @@ document.addEventListener('click', async e => {
     case 'equip': if (demo) return needLogin();
       { const r = await act(() => api('/api/store/equip', 'POST', {item_id: d.id, on: d.on === '1'})); if (r) { setMe(r); render(); } } break;
     case 'admin-open': S.page = 'admin'; go('admin'); adminLoad(); break;
-    case 'admin-self': $('#adm-target').value = String(S.me.user_id); break;
-    case 'admin-pick': $('#adm-target').value = d.id; window.scrollTo({top: 0, behavior: 'smooth'}); break;
+    case 'admin-self': if ($('#adm-target')) $('#adm-target').value = String(S.me.user_id); break;
+    case 'admin-pick': if ($('#adm-target')) { $('#adm-target').value = d.id; window.scrollTo({top: 0, behavior: 'smooth'}); } break;
     case 'admin-preset': $('#adm-coins').value = d.c === '0' ? '' : d.c; $('#adm-xp').value = d.x === '0' ? '' : d.x; break;
     case 'admin-mode': {
       const keep = {t: ($('#adm-target') || {}).value, c: ($('#adm-coins') || {}).value, x: ($('#adm-xp') || {}).value};
