@@ -8624,39 +8624,43 @@ def _fullaudio_norm(e, source):
     return n
 
 
+async def _fullaudio_flat_search(kind, q, count):
+    """جستجوی flat با yt-dlp (ytsearch/scsearch). دو مسیر: اول با
+    تنظیمات معمول (پروکسی تونل اگه بالا باشه)، اگه خالی/خطا بود
+    مستقیم بدون پروکسی. لاگ زنده‌ی پرهام ۲۰۲۶-۱۲-۱۳: مسیر پروکسی
+    به یوتیوب connection reset می‌داد و همه‌ی دانلود کاندیداها
+    مردن؛ یه مسیر نباید کل جستجو رو گروگان بگیره."""
+    for _direct in (False, True):
+        try:
+            opts = dl.ydl_base(use_cookies=False)
+            if _direct:
+                opts.pop("proxy", None)
+            opts["default_search"] = f"{kind}{count}"
+            opts["noplaylist"] = True
+            opts["extract_flat"] = "in_playlist"
+            opts["ignoreerrors"] = True
+            opts["socket_timeout"] = 20
+            opts["retries"] = 2
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                result = await asyncio.to_thread(
+                    ydl.extract_info, f"{kind}{count}:{q}", False)
+            out = [e for e in (result.get("entries") if result else []) if e]
+            if out:
+                return out
+        except Exception as e:
+            print(f"[fullaudio] {kind} ناموفق (q={q!r}, direct={_direct}): "
+                  f"{type(e).__name__}", flush=True)
+    return []
+
+
 async def _fullaudio_ytsearch(q, count=10, use_cookies=False):
-    """جستجوی flat یوتیوب با yt-dlp (مثل _search_one توی
-    search_and_send_music_options)."""
-    try:
-        opts = dl.ydl_base(use_cookies=use_cookies)
-        opts["default_search"] = f"ytsearch{count}"
-        opts["noplaylist"] = True
-        opts["extract_flat"] = "in_playlist"
-        opts["ignoreerrors"] = True
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            result = await asyncio.to_thread(
-                ydl.extract_info, f"ytsearch{count}:{q}", False)
-        return [e for e in (result.get("entries") if result else []) if e]
-    except Exception as e:
-        print(f"[fullaudio] ytsearch ناموفق (q={q!r}): {type(e).__name__}", flush=True)
-        return []
+    """جستجوی flat یوتیوب با yt-dlp."""
+    return await _fullaudio_flat_search("ytsearch", q, count)
 
 
 async def _fullaudio_scsearch(q, count=10):
     """جستجوی ساندکلاد با yt-dlp (scsearch)."""
-    try:
-        opts = dl.ydl_base(use_cookies=False)
-        opts["default_search"] = f"scsearch{count}"
-        opts["noplaylist"] = True
-        opts["extract_flat"] = "in_playlist"
-        opts["ignoreerrors"] = True
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            result = await asyncio.to_thread(
-                ydl.extract_info, f"scsearch{count}:{q}", False)
-        return [e for e in (result.get("entries") if result else []) if e]
-    except Exception as e:
-        print(f"[fullaudio] scsearch ناموفق (q={q!r}): {type(e).__name__}", flush=True)
-        return []
+    return await _fullaudio_flat_search("scsearch", q, count)
 
 
 def _fullaudio_web_harvest_sync(q):
@@ -8750,8 +8754,13 @@ def _fullaudio_expand_queries(queries):
     خودِ منبع رو آورد (کروما ۰٫۹۷). صداهای میم و کاورهای
     هوش‌مصنوعی با اسم آهنگِ اصلی پیدا نمی‌شن؛ باید با برچسب
     خودشون گشت. وریفای کروما همچنان تنها داور ارساله."""
-    out = list(queries or [])
-    for q in list(out):
+    # درهم‌تنیده، نه ته لیست: جستجو فقط چند عبارت اول رو می‌گرده و
+    # نسخه‌ی «میم» اگه ته لیست باشه اصلاً نوبتش نمی‌رسه (تست زنده‌ی
+    # پرهام ۲۰۲۶-۱۲-۱۳). «میم» بلافاصله بعد از عبارت پایه میاد.
+    out = []
+    for q in (queries or []):
+        if q not in out:
+            out.append(q)
         if any("\u0600" <= c <= "\u06ff" for c in q):
             for suffix in ("میم", "کاور"):
                 v = f"{q} {suffix}"
@@ -8806,19 +8815,28 @@ async def _fullaudio_search_all(queries):
     """همه‌ی منابع رو با همه‌ی عبارت‌ها می‌گرده: یوتیوب (innertube +
     yt-dlp)، ساندکلاد، تیک‌تاک و وب. خروجی: لیست کاندیدای نرمال‌شده،
     بدون تکراری."""
-    entries, seen = [], set()
+    entries, seen = {}, set()
 
-    def _add(raw, source):
+    def _add(raw, source, variant=False, variant_pos=None):
         n = _fullaudio_norm(raw, source)
         if not n:
             return
         k = n["url"]
         if k in seen:
+            if variant:
+                entries[k]["variant"] = True
+            if variant_pos is not None:
+                _old = entries[k].get("variant_pos")
+                entries[k]["variant_pos"] = (
+                    variant_pos if _old is None
+                    else min(_old, variant_pos))
             return
         seen.add(k)
-        entries.append(n)
+        n["variant"] = bool(variant)
+        n["variant_pos"] = variant_pos
+        entries[k] = n
 
-    for q in (queries or [])[:6]:
+    for _qidx, q in enumerate((queries or [])[:8]):
         # عبارت‌های «میم/کاور» فقط یوتیوب: منبع میم اونجاست و
         # گشتنشون توی ساندکلاد/تیک‌تاک/وب فقط وقت می‌گیره.
         _variant = q.endswith((" میم", " کاور"))
@@ -8832,10 +8850,22 @@ async def _fullaudio_search_all(queries):
                 fast = []
             if fast:
                 for e in fast:
-                    _add(e, "youtube")
+                    _add(e, "youtube", variant=_variant)
             else:
                 for e in await _fullaudio_ytsearch(qq, 10):
-                    _add(e, "youtube")
+                    _add(e, "youtube", variant=_variant)
+        if _variant:
+            # درس تست زنده‌ی پرهام ۲۰۲۶-۱۲-۱۳: innertube برای
+            # «سلطان قلبم تو هستی میم» منبع دکتر استاپ رو اصلاً
+            # نمیاره، ولی جستجوی yt-dlp همون عبارت اونو سوم/پنجم
+            # میاره. برای عبارت‌های میم/کاور هر دو موتور لازمه؛
+            # innertube به‌تنهایی کافی نیست.
+            # اولویت با اولین عبارت میم/کاور (میمِ اولین تکه‌ی
+            # شعر) و بعد ترتیب خود جستجو؛ وگرنه نتیجه‌های
+            # عبارت‌های بعدی منبع رو از سقف وریفای بیرون می‌ندازن.
+            for _pos, e in enumerate(await _fullaudio_ytsearch(q, 20)):
+                _add(e, "youtube", variant=True,
+                     variant_pos=_qidx * 20 + _pos)
         if _variant:
             continue
         # ساندکلاد (کاملاً صوتی)
@@ -8849,10 +8879,13 @@ async def _fullaudio_search_all(queries):
         for e in await asyncio.to_thread(_fullaudio_web_harvest_sync, q):
             _add(e, "web")
     # صوتی‌ها اول: ساندکلاد/فایل صوتی/کانال موزیک، بعد بقیه؛
-    # ویدیوهای میم و فان می‌رن ته لیست (هم وریفای، هم لیست انتخاب).
-    entries.sort(key=lambda n: n.get("audio_rank", 1), reverse=True)
-    print(f"[fullaudio] کاندیدا: {len(entries)} تا", flush=True)
-    return entries
+    # ولی کاندیدای عبارت میم/کاور هم‌رتبه‌ها جلوتر میاد تا منبع
+    # میم زیر سقف وریفای دفن نشه (درس دکتر استاپ).
+    out = list(entries.values())
+    out.sort(key=lambda n: (n.get("audio_rank", 1),
+                            1 if n.get("variant") else 0), reverse=True)
+    print(f"[fullaudio] کاندیدا: {len(out)} تا", flush=True)
+    return out
 
 
 async def _fullaudio_pick_best(entries, vref):
@@ -8871,25 +8904,49 @@ async def _fullaudio_pick_best(entries, vref):
             continue
         cands.append(e)
     scored = []
-    # ۱۶ تا، نه ۱۰ تا: منبعِ میم به‌خاطر رتبه‌ی «صوتی بودن» ته
-    # لیست می‌افته و با سقف ۱۰ اصلاً به وریفای نمی‌رسید (درس
-    # دکتر استاپ ۲۰۲۶-۱۲-۱۳)؛ کروما داور نهاییه، نه رتبه.
-    for e in cands[:16]:
+    # ترتیب وریفای: کاندیداهای عبارت میم/کاور اول (داخل خودشون
+    # به ترتیب رتبه‌ی صوتی)، بعد بقیه. تست زنده‌ی پرهام
+    # ۲۰۲۶-۱۲-۱۳ نشون داد منبع دکتر استاپ با اینکه توی لیست
+    # بود، جایگاه ۷۶ از ۱۶۶ بود و با سقف وریفای اصلاً به کروما
+    # نمی‌رسید؛ رتبه‌ی «صوتی بودن» نباید داور باشه، کروما هست.
+    # اول نتیجه‌های جستجوی yt-dlp عبارت میم/کاور به ترتیب خود
+    # جستجو (منبع دکتر استاپ اونجا پنجم بود)، بعد بقیه‌ی
+    # کاندیداهای میم/کاور، بعد بقیه به ترتیب رتبه‌ی صوتی.
+    def _verify_key(e):
+        _vp = e.get("variant_pos")
+        if _vp is not None:
+            return (0, _vp)
+        if e.get("variant"):
+            return (1, -e.get("audio_rank", 1))
+        return (2, -e.get("audio_rank", 1))
+    cands.sort(key=_verify_key)
+    for e in cands[:24]:
         url = e.get("url")
         if not url:
             continue
         tmp = tempfile.mkdtemp(prefix="fa_cand_")
         try:
             got = None
-            for use_cookies in (False, True):
+            # مسیرها: پروکسی/مستقیم × بدون کوکی/با کوکی. لاگ زنده‌ی
+            # پرهام ۲۰۲۶-۱۲-۱۳: مسیر پروکسی به یوتیوب connection
+            # reset می‌داد و هر کاندیدا ~۳۱ ثانیه با ریترای می‌مرد؛
+            # ریترای وریفای سقف داره و مسیر مستقیم فالبکه.
+            for _direct, use_cookies in ((False, False), (True, False),
+                                         (False, True), (True, True)):
                 try:
                     opts = dl.ydl_base(use_cookies=use_cookies)
+                    if _direct:
+                        opts.pop("proxy", None)
                     opts.update({
                         "format": "worstaudio/worst",
                         "outtmpl": os.path.join(tmp, "cand.%(ext)s"),
                         "noplaylist": True,
                         "quiet": True,
                         "no_warnings": True,
+                        "socket_timeout": 20,
+                        "retries": 2,
+                        "fragment_retries": 2,
+                        "retry_sleep": 1,
                     })
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         await asyncio.to_thread(ydl.download, [url])
@@ -9000,22 +9057,24 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         # می‌گردیم. صداهای میم و دوبله‌های کمدی اسم ندارن ولی حرف دارن.
         # تشخیصِ تک‌موتوره (confident=False) هم کافی نیست: شزام
         # روی ریلز دکتر استاپ فقط بیت پس‌زمینه رو شناخت
-        # (daniel.mp3) و لِین متن اصلاً اجرا نشد. وقتی تشخیص
-        # قطعی نیست، حرف‌های خود صدا هم باید عبارت جستجو بشن.
-        if not search_query or not confident:
-            await _status(
-                "🎧 تشخیص قطعی نیست — دارم حرف‌های خودِ صدا رو هم "
-                "پیاده می‌کنم تا از روی خودِ حرفاش پیداش کنم...")
-            for _lang in (None, "fa"):
-                try:
-                    _segs = await _groq_transcribe(audio_path, language=_lang)
-                except Exception:
-                    _segs = None
-                if _segs:
-                    _txt = " ".join(
-                        (s.get("text") or "") for s in _segs).strip()
-                    for _q in _fullaudio_transcript_queries(_txt):
-                        _addq(_q)
+        # (daniel.mp3) و لِین متن اصلاً اجرا نشد. حتی تشخیص قطعی
+        # هم کافی نیست: موتور ممکنه آهنگ اصلی (عارف) رو قطعی
+        # بشناسه ولی صدای ریلز اجرای میم/کاور همون آهنگ باشه؛
+        # بدون حرف‌های خود صدا عبارت فارسی و نسخه‌ی «میم» ساخته
+        # نمی‌شه. پس لِین متن همیشه اجرا می‌شه.
+        await _status(
+            "🎧 دارم حرف‌های خودِ صدا رو هم پیاده می‌کنم تا "
+            "اگه اجرای میم/کاور بود از روی خودِ حرفاش پیداش کنم...")
+        for _lang in (None, "fa"):
+            try:
+                _segs = await _groq_transcribe(audio_path, language=_lang)
+            except Exception:
+                _segs = None
+            if _segs:
+                _txt = " ".join(
+                    (s.get("text") or "") for s in _segs).strip()
+                for _q in _fullaudio_transcript_queries(_txt):
+                    _addq(_q)
         if not queries:
             try:
                 await wait_msg.delete()
