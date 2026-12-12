@@ -89,29 +89,40 @@ def trunc(text, limit: int = DETAIL_CHARS) -> str:
 
 def format_event(user_id: int, name: str, username: str | None,
                  action: str, detail: str = "", now: float | None = None) -> str:
-    """One mirror line (HTML). Name is a tappable tg://user mention."""
+    """One mirror event, multi-line (HTML). Name is a tappable mention.
+
+    🪞کاربر | {name}
+    یوزرنیم | @{username}
+    ایدی عددی | {id}
+    {action}: {detail}
+    ساعت | {HH:MM Tehran}
+    """
     now = time.time() if now is None else now
     hhmm = datetime.fromtimestamp(now, TEHRAN).strftime("%H:%M")
     safe_name = html.escape(trunc(name, 40) or "؟")
     who = f'<a href="tg://user?id={int(user_id)}">{safe_name}</a>'
-    uname = f"@{html.escape(username)}" if username else "بدون یوزرنیم"
-    line = f"🪞 {who} ({uname} / {int(user_id)}) — {html.escape(action)}"
+    uname = f"@{html.escape(username)}" if username else "—"
+    act = html.escape(action)
     if detail:
-        line += f": {html.escape(trunc(detail))}"
-    return f"{line} — {hhmm}"
+        act += f": {html.escape(trunc(detail))}"
+    return (f"🪞کاربر | {who}\n"
+            f"یوزرنیم | {uname}\n"
+            f"ایدی عددی | {int(user_id)}\n"
+            f"{act}\n"
+            f"ساعت | {hhmm}")
 
 
 def batch_lines(lines: list[str], limit: int = MAX_MSG_CHARS) -> list[str]:
-    """Pack event lines into <=limit-char messages, order preserved."""
+    """Pack events into <=limit-char messages, blank line between events."""
     msgs, cur = [], ""
     for line in lines:
         if len(line) > limit:
             line = line[:limit - 1] + "…"
-        if cur and len(cur) + 1 + len(line) > limit:
+        if cur and len(cur) + 2 + len(line) > limit:
             msgs.append(cur)
             cur = line
         else:
-            cur = f"{cur}\n{line}" if cur else line
+            cur = f"{cur}\n\n{line}" if cur else line
     if cur:
         msgs.append(cur)
     return msgs

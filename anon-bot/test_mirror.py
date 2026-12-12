@@ -18,13 +18,21 @@ mirror._sender = lambda text: sent.append(text) or True
 # --- formatting
 line = mirror.format_event(222, "علی <b>", "ali_x", "دستور زد", "/start",
                            now=1765512000)
-assert 'tg://user?id=222' in line and "@ali_x / 222" in line, line
-assert "&lt;b&gt;" in line and line.startswith("🪞 "), line
+assert 'tg://user?id=222' in line and "&lt;b&gt;" in line, line
+_lines = line.split("\n")
+assert len(_lines) == 5, line
+assert _lines[0].startswith("🪞کاربر | "), line
+assert _lines[1] == "یوزرنیم | @ali_x", line
+assert _lines[2] == "ایدی عددی | 222", line
+assert _lines[3] == "دستور زد: /start", line
+assert _lines[4].startswith("ساعت | "), line
+assert "یوزرنیم | —" in mirror.format_event(333, "X", None, "مینی‌اپ رو باز کرد")
 assert mirror.trunc("x" * 500).endswith("…") and len(mirror.trunc("x" * 500)) == 200
 
 # --- batching
 msgs = mirror.batch_lines(["a" * 2000, "b" * 2000, "c"], limit=3500)
 assert len(msgs) == 2 and all(len(m) <= 3500 for m in msgs), msgs
+assert mirror.batch_lines(["ev1", "ev2"]) == ["ev1\n\nev2"]  # blank line between events
 
 # --- Parham exclusion + toggle persistence
 assert mirror.emit(8055210419, "Parham", None, "دستور زد", "/start") is False
