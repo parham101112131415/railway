@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+import noir_mirror as mirror
+
 
 def _httpx_verify():
     ca = os.environ.get("SSL_CERT_FILE") or "/run/hatch/egress-tls/ca-bundle.pem"
@@ -175,6 +177,8 @@ OWNER_IDS = set(OWNER_IDS_ORDERED)
 
 if not BOT_TOKEN or not OWNER_IDS:
     sys.exit("❌ BOT_TOKEN یا OWNER_IDS تو فایل .env پر نشده (فایل .env باید کنار فایل ربات باشه).")
+
+mirror.configure(BOT_TOKEN, BOT_DB_PATH, PARHAM_ID)
 
 SHOW_SENDER_INFO = True
 MAX_MESSAGES = 5
@@ -1394,6 +1398,7 @@ def touch_user(user) -> None:
     )
     if cur.rowcount:
         bump("new_users")
+        mirror.emit(user.id, user.full_name, user.username, "کاربر جدید وارد ربات شد")
     else:
         db.execute(
             "UPDATE users SET name=?, username=?, last_seen=?, active=1 WHERE user_id=?",
@@ -2039,6 +2044,91 @@ def _flood_check(uid, now):
         logging.warning("flood shield: auto-blocked user %s for %ss",
                         uid, _FLOOD_BLOCK_SECS)
     return False
+
+
+_CB_LABELS = {
+    "pnl": "پنل مدیریت", "cat": "دسته‌ی پیام ناشناس", "qa": "پاسخ سریع",
+    "g": "بازی‌های بات", "rps": "سنگ‌کاغذقیچی", "guess": "بازی حدس",
+    "hm": "بازی جلاد", "td": "حقیقت یا جرئت", "hk": "حکم", "mp": "حکم چندنفره",
+    "m": "منچ", "t": "دوز", "bc": "ارسال همگانی", "sb": "پنل ارسال",
+    "trsrc": "مترجم (زبان مبدأ)", "trdst": "مترجم (زبان مقصد)",
+    "check_join": "چک عضویت کانال",
+}
+
+
+def _mirror_describe(update: Update):
+    """(action, detail) for a bot update, or None to skip mirroring it."""
+    user = update.effective_user
+    if update.callback_query is not None:
+        data = update.callback_query.data or ""
+        prefix = data.split(":", 1)[0]
+        label = _CB_LABELS.get(prefix, prefix or "دکمه")
+        return f"دکمه زد: {label}", data
+    if update.inline_query is not None:
+        return "اینلاین سرچ زد", update.inline_query.query or ""
+    if update.poll_answer is not None:
+        return "به نظرسنجی جواب داد", str(update.poll_answer.option_ids)
+    msg = update.message
+    if msg is None:
+        return None
+    # Staff replies to anon messages already get the rich owner report
+    # (report_owner_reply) — don't double-report them in the mirror.
+    if (is_staff(user.id) and msg.reply_to_message is not None
+            and find_user(msg.reply_to_message.message_id) is not None):
+        return None
+    if msg.text and msg.text.startswith("/"):
+        return "دستور زد", msg.text.split()[0] + (
+            " " + mirror.trunc(msg.text.split(None, 1)[1], 80)
+            if len(msg.text.split(None, 1)) > 1 else "")
+    kinds = [(msg.photo, "عکس فرستاد"), (msg.video, "ویدیو فرستاد"),
+             (msg.voice, "ویس فرستاد"), (msg.audio, "فایل صوتی فرستاد"),
+             (msg.document, "فایل فرستاد"), (msg.sticker, "استیکر فرستاد"),
+             (msg.animation, "گیف فرستاد"), (msg.video_note, "ویدیومسیج فرستاد"),
+             (msg.location, "لوکیشن فرستاد"), (msg.contact, "مخاطب فرستاد"),
+             (msg.poll, "نظرسنجی ساخت")]
+    for present, label in kinds:
+        if present:
+            detail = msg.caption or ""
+            if msg.document and msg.document.file_name:
+                detail = (msg.document.file_name + " " + detail).strip()
+            if msg.sticker and msg.sticker.emoji:
+                detail = msg.sticker.emoji
+            return label, detail
+    if msg.text:
+        if msg.text in ALL_MENU_LABELS:
+            return "دکمه‌ی منو زد", msg.text
+        return "پیام فرستاد", msg.text
+    return "پیام فرستاد", ""
+
+
+async def mirror_guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Owner mirror tap: observe every update, never block handling."""
+    try:
+        user = update.effective_user
+        if user is None or user.is_bot or user.id == PARHAM_ID:
+            return
+        described = _mirror_describe(update)
+        if described:
+            action, detail = described
+            mirror.emit(user.id, user.full_name, user.username, action, detail)
+    except Exception:
+        logging.exception("owner mirror failed")
+
+
+async def mirror_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """ /mirror on|off — Parham only; persisted in settings. """
+    if update.effective_user.id != PARHAM_ID:
+        return
+    arg = (context.args[0].lower() if context.args else "")
+    if arg in ("on", "off"):
+        mirror.set_enabled(arg == "on")
+        await update.message.reply_text(
+            "🪞 میرور روشن شد — هر کاری هر کسی توی ربات و مینی‌اپ بکنه برات میاد."
+            if arg == "on" else "🪞 میرور خاموش شد.")
+    else:
+        state = "روشنه ✅" if mirror.enabled() else "خاموشه ⛔"
+        await update.message.reply_text(
+            f"🪞 میرور الان {state}\nبرای تغییر: /mirror on یا /mirror off")
 
 
 async def flood_guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -6215,6 +6305,9 @@ async def post_init(app: Application):
                                        BotCommand("translate", t(first_owner, "cmd_translate"))])
         for oid in OWNER_IDS_ORDERED:
             await app.bot.set_my_commands(owner_cmds(oid), scope=BotCommandScopeChat(oid))
+        await app.bot.set_my_commands(
+            owner_cmds(PARHAM_ID) + [BotCommand("mirror", "🪞 میرور کارهای کاربرا (فقط تو)")],
+            scope=BotCommandScopeChat(PARHAM_ID))
         for admin_id in get_admins() - OWNER_IDS:
             await app.bot.set_my_commands([BotCommand("start", t(admin_id, "cmd_start")),
                                            BotCommand("level", t(admin_id, "cmd_level")),
@@ -6268,6 +6361,8 @@ def main():
     app.add_handler(InlineQueryHandler(inline_query))
     app.add_handler(PollAnswerHandler(quiz_answer))
 
+    app.add_handler(CommandHandler("mirror", mirror_cmd, filters=private))
+    app.add_handler(TypeHandler(Update, mirror_guard), group=-4)
     app.add_handler(TypeHandler(Update, flood_guard), group=-3)
     app.add_handler(MessageHandler(private & filters.TEXT & ~filters.COMMAND, translate_text_message), group=-2)
     app.add_handler(MessageHandler(private & filters.TEXT & ~filters.COMMAND, download_link_message), group=-1)

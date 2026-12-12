@@ -9,8 +9,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import noir_catalog as catalog_mod
 import noir_core as core
 import noir_extra as extra
+import noir_mirror as mirror
 import noir_rooms as rooms
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,6 +37,8 @@ if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN تنظیم نشده. اون رو توی Variables هاست یا فایل .env بذار.")
 
 core.configure(os.getenv("NOIR_DB_PATH") or (BOT_DIR / "bot.db"))
+mirror.configure(BOT_TOKEN, str(core.DB_PATH),
+                 int(os.getenv("PARHAM_ID", "8055210419") or 8055210419))
 core.init_db()
 extra.register_catalog()
 extra.init_extra()
@@ -46,6 +50,161 @@ app = FastAPI(title="NOIR Mini App API", docs_url=None, redoc_url=None, openapi_
 @app.exception_handler(core.ApiError)
 async def api_error_handler(_: Request, exc: core.ApiError):
     return JSONResponse({"detail": exc.message}, status_code=exc.status)
+
+
+# ---------------------------------------------------------------- owner mirror
+# Every explicit miniapp action mirrors to Parham only. Polling/read endpoints
+# (room state, state refresh, hub, leaderboard, config, health) never mirror;
+# opening the miniapp mirrors once per session (10-min gap on state load).
+import json as _json
+import time as _time
+
+_ITEM_NAMES = {i["id"]: i.get("name", i["id"]) for i in catalog_mod.CATALOG}
+_GAME_FA = {"hokm": "حکم", "mench": "منچ", "snakes": "مار و پله",
+            "backgammon": "تخته‌نرد"}
+_mirror_seen: dict[int, float] = {}
+
+
+def _item_label(item_id) -> str:
+    item_id = str(item_id or "")
+    name = _ITEM_NAMES.get(item_id)
+    if not name:
+        item = getattr(core, "ITEMS", {}).get(item_id) or {}
+        name = item.get("name", item_id)
+    return f"{name} ({item_id})" if name != item_id else item_id
+
+
+def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
+    """(action, detail) for an action endpoint; ('', '') = don't mirror."""
+    profile = resp.get("profile") or {}
+    coins = profile.get("coins")
+    tail = f" — موجودی: {coins:,} سکه" if isinstance(coins, int) else ""
+    item = _item_label(body.get("item_id"))
+    if path == "/api/profile":
+        return "پروفایل مینی‌اپ رو عوض کرد", str(body.get("display_name") or "")
+    if path == "/api/daily/claim":
+        return "جایزه‌ی روزانه گرفت", tail.strip(" —")
+    if path == "/api/quest/claim":
+        return "جایزه‌ی ماموریت گرفت", str(body.get("quest_id") or "") + tail
+    if path == "/api/store/buy":
+        return "از فروشگاه خرید", item + tail
+    if path == "/api/store/equip":
+        return ("آیتم رو پوشید" if body.get("on", True) else "آیتم رو درآورد"), item
+    if path == "/api/game/start":
+        return "بازی آفلاین شروع کرد", str(body.get("game_id") or "")
+    if path == "/api/game/finish":
+        return "بازی آفلاین تموم کرد", f"امتیاز: {body.get('score')}" + tail
+    if path == "/api/admin/grant":
+        return "گرنت ادمین زد", (f"به {body.get('target')} — "
+                                  f"{body.get('coins', 0)} سکه، {body.get('xp', 0)} امتیاز")
+    if path == "/api/x/prefs":
+        return "تنظیمات مینی‌اپ رو عوض کرد", f"زبان: {body.get('lang')}، حالت: {body.get('mode')}"
+    if path == "/api/x/buy":
+        reward = (resp.get("reward") or {}).get("coins")
+        extra_txt = f" — جعبه‌ی شانس: {reward:,} سکه برد" if reward else ""
+        return "از فروشگاه خرید", item + extra_txt + tail
+    if path == "/api/x/fav":
+        return ("به علاقه‌مندی‌ها اضافه کرد" if body.get("on", True)
+                else "از علاقه‌مندی‌ها حذف کرد"), item
+    if path == "/api/x/cart":
+        return ("به سبد خرید اضافه کرد" if body.get("on", True)
+                else "از سبد خرید حذف کرد"), item
+    if path == "/api/x/cart/checkout":
+        return "سبد خرید رو تسویه کرد", tail.strip(" —")
+    if path == "/api/x/gift":
+        what = (f"{body.get('amount')} سکه" if body.get("kind") == "coins"
+                else _item_label(body.get("item_id")))
+        return "هدیه فرستاد", f"{what} به {body.get('target')}" + tail
+    if path == "/api/x/redeem":
+        return "کد هدیه استفاده کرد", str(body.get("code") or "") + tail
+    if path == "/api/x/wheel":
+        return "چرخ شانس چرخوند", f"جایزه: {resp.get('prize')}" + tail
+    if path == "/api/x/auction/bid":
+        return "توی مزایده پیشنهاد داد", f"{body.get('amount')} سکه" + tail
+    if path == "/api/x/referral":
+        return "کد معرف ثبت کرد", str(body.get("code") or "") + tail
+    if path == "/api/x/admin":
+        act = str(body.get("action") or "")
+        bits = [f"{k}={body[k]}" for k in
+                ("item_id", "user_id", "price", "pct", "coins", "code", "on")
+                if body.get(k) not in (None, "")]
+        return "اکشن پنل ادمین مینی‌اپ", act + (" — " + "، ".join(bits) if bits else "")
+    if path.startswith("/api/x/room/"):
+        game = _GAME_FA.get(resp.get("game") or body.get("game") or "",
+                            resp.get("game") or body.get("game") or "")
+        code = resp.get("code") or body.get("code") or ""
+        verb = {"create": "اتاق بازی ساخت", "join": "وارد اتاق بازی شد",
+                "leave": "از اتاق بازی رفت", "start": "بازی آنلاین رو شروع کرد",
+                "fill": "اتاق رو با ربات پر کرد",
+                "action": "حرکت بازی آنلاین زد"}.get(path.rsplit("/", 1)[-1], "")
+        if not verb:
+            return "", ""
+        detail = f"{game} — اتاق {code}".strip(" —")
+        if path.endswith("/action"):
+            act = body.get("action") or {}
+            kind = act.get("type") or act.get("kind") or ""
+            if kind:
+                detail += f" — {kind}"
+            if resp.get("status") == "finished" or resp.get("winner") is not None:
+                detail += " — بازی تموم شد"
+        return verb, detail
+    return "", ""
+
+
+@app.middleware("http")
+async def owner_mirror_mw(request: Request, call_next):
+    body = {}
+    if request.method == "POST":
+        try:
+            raw = await request.body()
+            body = _json.loads(raw) if raw else {}
+            if not isinstance(body, dict):
+                body = {}
+        except Exception:
+            body = {}
+    response = await call_next(request)
+    try:
+        path = request.url.path
+        is_open = path in ("/api/x/state", "/api/me") and response.status_code == 200
+        action, detail = ("", "")
+        resp = {}
+        if request.method == "POST" or is_open:
+            chunks = [c async for c in response.body_iterator]
+            payload = b"".join(chunks)
+            response = JSONResponse(
+                content=_json.loads(payload) if payload else None,
+                status_code=response.status_code,
+                headers={k: v for k, v in response.headers.items()
+                         if k.lower() not in ("content-length", "content-type")})
+            try:
+                resp = _json.loads(payload) if payload else {}
+                if not isinstance(resp, dict):
+                    resp = {}
+            except Exception:
+                resp = {}
+            if not is_open:
+                action, detail = _mirror_detail(path, body, resp)
+        if is_open or action:
+            user = core.verify_init_data(
+                request.headers.get("x-telegram-init-data") or "", BOT_TOKEN)
+            uid = int(user.get("id") or 0)
+            name = " ".join(x for x in (user.get("first_name"),
+                                        user.get("last_name")) if x)
+            now = _time.time()
+            if is_open:
+                if now - _mirror_seen.get(uid, 0) > 600:
+                    mirror.emit(uid, name, user.get("username"),
+                                "مینی‌اپ رو باز کرد")
+                _mirror_seen[uid] = now
+            elif response.status_code < 400:
+                mirror.emit(uid, name, user.get("username"), action, detail)
+            elif response.status_code != 401:
+                mirror.emit(uid, name, user.get("username"),
+                            action + " (ناموفق)",
+                            str(resp.get("detail") or response.status_code))
+    except Exception:
+        pass  # mirror must never break the API
+    return response
 
 
 def who(init_data: str | None) -> dict:
