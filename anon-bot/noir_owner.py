@@ -320,9 +320,10 @@ def action(user: dict, body: dict, now: float | None = None) -> dict:
 # progress pollable. Sender injectable for tests.
 
 _broadcast_job: dict = {"running": False, "total": 0, "sent": 0, "failed": 0,
-                        "done": False, "by": None, "ts": 0}
+                        "blocked": 0, "done": False, "by": None, "ts": 0}
 _broadcast_lock = threading.Lock()
-_sender = None  # fn(bot_token, chat_id, text) -> bool
+_sender = None  # fn(bot_token, chat_id, text) -> bool | dict(ok, category, retry_after)
+BROADCAST_WORKERS = 25  # concurrent sends; Telegram bulk limit ~30 msg/s
 
 
 def broadcast_status(user: dict) -> dict:
@@ -333,24 +334,80 @@ def broadcast_status(user: dict) -> dict:
         return dict(_broadcast_job)
 
 
-def _broadcast_run(bot_token: str, text: str, targets: list[int], delay: float) -> None:
-    send = _sender or core.send_telegram
-    for tid in targets:
-        ok = False
+def _send_detailed(bot_token: str, chat_id: int, text: str) -> dict:
+    """One Bot API send with error classification. Never raises."""
+    import os
+    import ssl
+    import urllib.error
+    import urllib.request
+    try:
+        _ca = "/run/hatch/egress-tls/ca-bundle.pem"
+        _ctx = ssl.create_default_context(cafile=_ca) if os.path.exists(_ca) else None
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            data=json.dumps({"chat_id": chat_id, "text": text}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10, context=_ctx) as r:
+            return {"ok": r.status == 200, "category": "sent" if r.status == 200 else "error"}
+    except urllib.error.HTTPError as e:
+        desc, retry = "", None
         try:
-            ok = bool(send(bot_token, tid, text))
+            body = json.loads(e.read().decode() or "{}")
+            desc = str(body.get("description") or "")
+            retry = (body.get("parameters") or {}).get("retry_after")
         except Exception:
-            ok = False
-        with _broadcast_lock:
-            _broadcast_job["sent" if ok else "failed"] += 1
-        if delay:
-            time.sleep(delay)
+            pass
+        low = desc.lower()
+        if e.code == 429:
+            return {"ok": False, "category": "rate", "retry_after": retry}
+        if e.code == 403 or any(k in low for k in
+                                ("blocked", "deactivated", "chat not found", "user is deactivated")):
+            return {"ok": False, "category": "blocked"}
+        return {"ok": False, "category": "error"}
+    except Exception:
+        return {"ok": False, "category": "error"}
+
+
+def _send_one(bot_token: str, tid: int, text: str) -> str:
+    """Returns 'sent' | 'blocked' | 'failed'. One retry on 429."""
+    send = _sender or _send_detailed
+    for attempt in (0, 1):
+        try:
+            r = send(bot_token, tid, text)
+        except Exception:
+            return "failed"
+        if isinstance(r, dict):
+            if r.get("ok"):
+                return "sent"
+            cat = r.get("category") or "error"
+            if cat == "rate" and attempt == 0:
+                wait = r.get("retry_after")
+                time.sleep(min(max(float(wait or 1), 0.2), 30))
+                continue
+            return "blocked" if cat == "blocked" else "failed"
+        return "sent" if r else "failed"
+    return "failed"
+
+
+def _broadcast_run(bot_token: str, text: str, targets: list[int], delay: float = 0) -> None:
+    """All recipients concurrently (pool of BROADCAST_WORKERS), not one-by-one."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    with ThreadPoolExecutor(max_workers=BROADCAST_WORKERS,
+                            thread_name_prefix="noir-bc") as pool:
+        futures = [pool.submit(_send_one, bot_token, tid, text) for tid in targets]
+        for fut in as_completed(futures):
+            try:
+                cat = fut.result()
+            except Exception:
+                cat = "failed"
+            with _broadcast_lock:
+                _broadcast_job[cat] += 1
     with _broadcast_lock:
         _broadcast_job.update(running=False, done=True)
 
 
 def broadcast(user: dict, text: str, bot_token: str,
-              now: float | None = None, delay: float = 0.05) -> dict:
+              now: float | None = None, delay: float = 0) -> dict:
     now = time.time() if now is None else now
     text = str(text or "").strip()
     if not text:
@@ -366,7 +423,7 @@ def broadcast(user: dict, text: str, bot_token: str,
     with _broadcast_lock:
         if _broadcast_job["running"]:
             raise ApiError(409, "یه پیام همگانی در حال ارساله؛ صبر کن تموم بشه.")
-        _broadcast_job.update(running=True, total=len(targets), sent=0, failed=0,
+        _broadcast_job.update(running=True, total=len(targets), sent=0, failed=0, blocked=0,
                               done=False, by=uid, ts=int(now))
     threading.Thread(target=_broadcast_run, args=(bot_token, text, targets, delay),
                      daemon=True, name="noir-broadcast").start()

@@ -524,7 +524,7 @@ STR = {
         "bc_cancelled": "❎ لغو شد.",
         "bc_expired": "منقضی شده؛ دوباره /broadcast بزن.",
         "bc_started": "⏳ ارسال شروع شد... وقتی تموم شد خبرت می‌کنم.",
-        "bc_done": "✅ ارسال همگانی تموم شد.\nموفق: {ok}\nناموفق: {fail}",
+        "bc_done": "✅ ارسال همگانی تموم شد.\nموفق: {ok}\nبلاک/حذف کرده بودن (نرسید): {blocked}\nخطای دیگه: {fail}",
         "staff_backup_caption": "🗄 بکاپ دیتابیس ربات",
         "staff_backup_failed": "❌ بکاپ گرفتن نشد: {e}",
         "sb_usage": "استفاده: روی پیامی که می‌خوای برای همه بره ریپلای کن و بنویس /sbcast 30\n(عدد = چند دقیقه‌ی دیگه فرستاده بشه)",
@@ -960,7 +960,7 @@ STR = {
         "bc_cancelled": "❎ Cancelled.",
         "bc_expired": "Expired; use /broadcast again.",
         "bc_started": "⏳ Sending started... I'll let you know when it's done.",
-        "bc_done": "✅ Broadcast finished.\nSuccessful: {ok}\nFailed: {fail}",
+        "bc_done": "✅ Broadcast finished.\nSuccessful: {ok}\nBlocked/deleted (not delivered): {blocked}\nOther errors: {fail}",
         "staff_backup_caption": "🗄 Bot database backup",
         "staff_backup_failed": "❌ Backup failed: {e}",
         "sb_usage": "Usage: reply to the message you want everyone to get and write /sbcast 30\n(the number = in how many minutes it will be sent)",
@@ -5620,35 +5620,45 @@ async def broadcast_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def run_broadcast(bot, from_chat: int, msg_id: int):
-    ok = fail = 0
+    """Parallel broadcast: all recipients concurrently (semaphore 25),
+    one retry on 429, blocked/deactivated counted separately."""
     bdb = sqlite3.connect(BOT_DB_PATH)
     bdb.execute("PRAGMA busy_timeout=5000")
-    try:
-        for uid in recipients():
-            sent = False
-            for attempt in range(5):
+    sem = asyncio.Semaphore(25)
+
+    async def send_one(uid):
+        async with sem:
+            for attempt in range(2):
                 try:
                     await bot.copy_message(uid, from_chat, msg_id)
-                    ok += 1
-                    sent = True
-                    break
+                    return "ok"
                 except RetryAfter as e:
+                    if attempt == 1:
+                        return "fail"
                     ra = e.retry_after
-                    await asyncio.sleep((ra.total_seconds() if hasattr(ra, "total_seconds") else ra) + 1)
+                    await asyncio.sleep(min(
+                        (ra.total_seconds() if hasattr(ra, "total_seconds") else ra) + 1, 31))
                 except Forbidden:
-                    bdb.execute("UPDATE users SET active = 0 WHERE user_id = ?", (uid,))
-                    bdb.commit()
-                    break
+                    return "blocked"
                 except TelegramError:
-                    break
-            if not sent:
-                fail += 1
-            await asyncio.sleep(0.05)
+                    return "fail"
+            return "fail"
+
+    try:
+        targets = recipients()
+        results = await asyncio.gather(*(send_one(uid) for uid in targets))
+        for uid, res in zip(targets, results):
+            if res == "blocked":
+                bdb.execute("UPDATE users SET active = 0 WHERE user_id = ?", (uid,))
+        bdb.commit()
     finally:
         bdb.close()
+    ok = results.count("ok")
+    blocked = results.count("blocked")
+    fail = results.count("fail")
     for oid in OWNER_IDS_ORDERED:
         try:
-            await bot.send_message(oid, t(oid, "bc_done", ok=ok, fail=fail))
+            await bot.send_message(oid, t(oid, "bc_done", ok=ok, blocked=blocked, fail=fail))
         except TelegramError:
             pass
 

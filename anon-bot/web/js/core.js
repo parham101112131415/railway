@@ -409,7 +409,7 @@ function profilePage() {
 
 /* ---------------------------------------------------------------- owner panel */
 
-S.admin = {users: [], log: [], notify: true};
+S.admin = {users: [], log: [], notify: true, mode: 'add'};
 
 function adminUsersHTML() {
   if (!S.admin.users.length) return '<div class="empty">کاربری پیدا نشد.</div>';
@@ -433,10 +433,13 @@ function adminPage() {
       <div class="row" style="gap:10px;margin-bottom:12px">
         <div class="grow"><label class="small muted" for="adm-coins">سکه</label><input id="adm-coins" class="input ltr" type="number" step="1" inputmode="numeric" placeholder="0" style="margin-top:6px"></div>
         <div class="grow"><label class="small muted" for="adm-xp">امتیاز (XP)</label><input id="adm-xp" class="input ltr" type="number" step="1" inputmode="numeric" placeholder="0" style="margin-top:6px"></div></div>
+      <div class="row" style="gap:8px;margin-bottom:12px">
+        <button class="chip grow" data-act="admin-mode" data-mode="add" aria-pressed="${S.admin.mode === 'add'}">➕ افزودن</button>
+        <button class="chip grow" data-act="admin-mode" data-mode="sub" aria-pressed="${S.admin.mode === 'sub'}">➖ کم کردن</button></div>
       <div class="chips" style="margin-bottom:12px">${chip(100, 0, '۱۰۰ سکه')}${chip(500, 0, '۵۰۰ سکه')}${chip(0, 10, '۱۰ امتیاز')}${chip(0, 50, '۵۰ امتیاز')}${chip(0, 0, 'پاک کن')}</div>
       <div class="kv"><span>به کاربر پیام بده</span><button class="switch" role="switch" id="adm-notify" aria-checked="${S.admin.notify}" aria-label="اطلاع‌رسانی" data-act="admin-notify"></button></div>
-      <p class="small muted" style="margin:6px 0 12px">عدد منفی کم می‌کنه. موجودی هیچ‌وقت زیر صفر نمی‌ره.</p>
-      <button class="btn primary block" data-act="admin-send">ارسال</button>
+      <p class="small muted" style="margin:6px 0 12px">با دکمه‌ی ➖ کم کردن انتخاب کن؛ لازم نیست منفی تایپ کنی. موجودی هیچ‌وقت زیر صفر نمی‌ره.</p>
+      <button class="btn primary block" data-act="admin-send">${S.admin.mode === 'sub' ? '➖ کم کن' : '➕ ارسال'}</button>
     </div>
     ${window.NOIRX && window.NOIRX.state ? window.NOIRX.adminHTML() : ''}
     <div class="head"><h2>کاربران</h2></div>
@@ -455,7 +458,10 @@ async function adminLoad(q = '') {
   if (l) l.innerHTML = adminLogHTML();
 }
 function adminConfirm() {
-  const target = $('#adm-target').value.trim(), coins = parseInt($('#adm-coins').value || '0', 10), xp = parseInt($('#adm-xp').value || '0', 10);
+  const target = $('#adm-target').value.trim();
+  const sgn = S.admin.mode === 'sub' ? -1 : 1;
+  const coins = sgn * Math.abs(parseInt($('#adm-coins').value || '0', 10) || 0);
+  const xp = sgn * Math.abs(parseInt($('#adm-xp').value || '0', 10) || 0);
   if (!target) return toast('اول کاربر مقصد رو بنویس یا از لیست انتخاب کن.');
   if (Number.isNaN(coins) || Number.isNaN(xp) || (!coins && !xp)) return toast('سکه یا امتیاز رو پر کن.');
   const parts = [coins && `${fa(Math.abs(coins))} سکه`, xp && `${fa(Math.abs(xp))} امتیاز`].filter(Boolean).join(' و ');
@@ -707,6 +713,13 @@ document.addEventListener('click', async e => {
     case 'admin-self': $('#adm-target').value = String(S.me.user_id); break;
     case 'admin-pick': $('#adm-target').value = d.id; window.scrollTo({top: 0, behavior: 'smooth'}); break;
     case 'admin-preset': $('#adm-coins').value = d.c === '0' ? '' : d.c; $('#adm-xp').value = d.x === '0' ? '' : d.x; break;
+    case 'admin-mode': {
+      const keep = {t: ($('#adm-target') || {}).value, c: ($('#adm-coins') || {}).value, x: ($('#adm-xp') || {}).value};
+      S.admin.mode = d.mode === 'sub' ? 'sub' : 'add'; render();
+      if ($('#adm-target')) $('#adm-target').value = keep.t || '';
+      if ($('#adm-coins')) $('#adm-coins').value = keep.c || '';
+      if ($('#adm-xp')) $('#adm-xp').value = keep.x || '';
+      break; }
     case 'admin-notify': S.admin.notify = !S.admin.notify; el.setAttribute('aria-checked', S.admin.notify); break;
     case 'admin-send': adminConfirm(); break;
     case 'admin-confirm': {

@@ -6,7 +6,7 @@
   const FA = '۰۱۲۳۴۵۶۷۸۹';
   const TICKS = [[0, 0], [250, 1000], [500, 1000000], [750, 1000000000], [1000, 1000000000000]];
   const O = {
-    data: null, loading: false, view: null, bcPreview: '', bcStatus: null,
+    data: null, loading: false, view: null, bcPreview: '', bcStatus: null, giveMode: 'add',
     cards: {
       xp: {amount: 0n, mode: 'add'},
       coins: {amount: 0n, mode: 'add'},
@@ -152,7 +152,7 @@
       </div>
       <div class="chips" style="margin-top:10px">
         ${[100, 1000, 1000000, 1000000000].map(v =>
-          `<button class="chip" data-own="preset" data-kind="${kind}" data-v="${v}">+${faNum(v)}</button>`).join('')}
+          `<button class="chip" data-own="preset" data-kind="${kind}" data-v="${v}">${c.mode === 'sub' ? '−' : '+'}${faNum(v)}</button>`).join('')}
       </div>
       <p class="small muted" style="margin-top:8px">کم کردن هیچ‌وقت موجودی رو منفی نمی‌کنه؛ کفش صفره.</p>
     </div>`;
@@ -170,8 +170,8 @@
         <button class="btn primary grow" data-own="bc-send">✅ تأیید ارسال</button>
       </div>` : `<button class="btn primary block" style="margin-top:10px" data-own="bc-preview">پیش‌نمایش و ارسال</button>`}
       ${st ? `<p class="small muted" style="margin-top:8px">${st.running
-        ? `در حال ارسال… ${faNum(st.sent + st.failed)} از ${faNum(st.total)}`
-        : `آخرین ارسال: ${faNum(st.sent)} موفق، ${faNum(st.failed)} ناموفق از ${faNum(st.total)}`}</p>` : ''}
+        ? `در حال ارسال هم‌زمان… ${faNum(st.sent + st.failed + (st.blocked || 0))} از ${faNum(st.total)}`
+        : `آخرین ارسال: ${faNum(st.sent)} موفق از ${faNum(st.total)}${st.blocked ? ` · ${faNum(st.blocked)} نفر ربات رو بلاک/حذف کردن (بهشون نرسید)` : ''}${st.failed ? ` · ${faNum(st.failed)} خطای دیگه` : ''}`}</p>` : ''}
     </div>`;
   }
 
@@ -209,10 +209,13 @@
       <b>🎁 دادن/گرفتن از کاربر</b>
       <input id="own-give-target" class="input num ltr" style="margin-top:10px" inputmode="numeric" placeholder="آیدی عددی کاربر">
       <div class="x-row" style="gap:8px;margin-top:8px">
-        <input id="own-give-amount" class="input num grow" inputmode="numeric" placeholder="مقدار (منفی = کم کن)">
+        <button class="chip grow" data-own="give-mode" data-mode="add" aria-pressed="${O.giveMode === 'add'}">➕ افزودن</button>
+        <button class="chip grow" data-own="give-mode" data-mode="sub" aria-pressed="${O.giveMode === 'sub'}">➖ کم کردن</button></div>
+      <div class="x-row" style="gap:8px;margin-top:8px">
+        <input id="own-give-amount" class="input num grow" inputmode="numeric" placeholder="مقدار">
         ${window.NOIR_UI.dropdownHTML({id: 'own-give-kind', ariaLabel: 'نوع', value: 'coins', options: [{value: 'coins', label: '🪙 سکه'}, {value: 'xp', label: '⭐ امتیاز'}]})}
         <button class="btn primary" data-own="give">اعمال</button></div>
-      <p class="small muted" style="margin-top:8px">موجودی کاربر هم زیر صفر نمی‌ره.</p>
+      <p class="small muted" style="margin-top:8px">با دکمه‌ی ➖ کم کردن انتخاب کن؛ لازم نیست منفی تایپ کنی. موجودی کاربر زیر صفر نمی‌ره.</p>
     </div>
     <div class="card x-card">
       <b>👤 پروفایل کامل کاربر / 👻 شدوبن</b>
@@ -254,7 +257,7 @@
     try {
       O.bcStatus = await api('/api/owner/broadcast/status');
       render();
-      if (O.bcStatus.running) setTimeout(pollBroadcast, 1500);
+      if (O.bcStatus.running) setTimeout(pollBroadcast, 700);
     } catch { /* keep last status */ }
   }
 
@@ -308,11 +311,19 @@
       el.dataset.on === '1' ? '🫥 از رتبه‌بندی غیب شدی' : '👀 برگشتی به رتبه‌بندی');
     else if (a === 'maintenance') await act({action: 'maintenance', on: el.dataset.on === '1'},
       el.dataset.on === '1' ? '🔧 حالت تعمیرات روشن شد' : '✅ مینی‌اپ برای همه باز شد');
+    else if (a === 'give-mode') {
+      const keep = {t: val('#own-give-target'), amt: val('#own-give-amount')};
+      O.giveMode = el.dataset.mode === 'sub' ? 'sub' : 'add'; render();
+      const tEl = $('#own-give-target'), aEl = $('#own-give-amount');
+      if (tEl) tEl.value = keep.t || ''; if (aEl) aEl.value = keep.amt || '';
+    }
     else if (a === 'give') {
-      const target = val('#own-give-target'), amount = val('#own-give-amount');
+      const target = val('#own-give-target');
+      const rawAmt = String(val('#own-give-amount') || '').replace(/[^0-9]/g, '');
+      const amount = rawAmt ? String((O.giveMode === 'sub' ? -1 : 1) * Number(rawAmt)) : '';
       const k = val('#own-give-kind') || 'coins';
       if (!target || !amount) return toast('آیدی و مقدار رو وارد کن.');
-      await act({action: 'adjust_user', target, kind: k, amount},
+      await act({action: 'adjust_user', target, kind: k, amount, mode: O.giveMode},
         r => `✅ انجام شد — موجودی کاربر: ${faNum(r.after[k])} ${k === 'xp' ? 'امتیاز' : 'سکه'}`);
     }
     else if (a === 'view') {
