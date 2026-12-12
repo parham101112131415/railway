@@ -761,6 +761,18 @@ function adminHTML() {
     <p class="small muted">${esc(t('adminNote'))}</p>
     ${stats ? `<div class="x-stats">${stats}</div>` : ''}
 
+    <label class="x-label">🚫 ${lang() === 'fa' ? 'مسدودسازی کاربر' : 'Block user'}</label>
+    ${(st.blocked || []).length ? (st.blocked || []).map(b => `<div class="x-lbrow">
+        <span class="grow small">🚫 ${esc(b.name || '')} ${b.username ? '@' + esc(b.username) : ''} <b class="ltr">${esc(b.user_id)}</b>${b.reason ? ' — ' + esc(b.reason) : ''}</span>
+        <button class="chip" data-act="x-admin-unblock" data-id="${esc(b.user_id)}">${lang() === 'fa' ? 'رفع مسدودی' : 'Unblock'}</button></div>`).join('')
+      : `<p class="small muted">${lang() === 'fa' ? 'فعلاً کسی مسدود نیست.' : 'Nobody is blocked.'}</p>`}
+    <div class="x-row" style="margin-top:8px">
+      <input id="x-adm-block" class="input num ltr" placeholder="${lang() === 'fa' ? 'آیدی عددی کاربر' : 'Numeric user ID'}" autocomplete="off">
+      <input id="x-adm-block-reason" class="input grow" placeholder="${lang() === 'fa' ? 'دلیل (اختیاری)' : 'Reason (optional)'}" autocomplete="off">
+      <button class="btn" data-act="x-admin-block">${lang() === 'fa' ? 'مسدود کن' : 'Block'}</button>
+    </div>
+
+
     <label class="x-label" for="x-adm-item">${esc(t('pickItem'))}</label>
     ${dd({id: 'x-adm-item', xchange: 'x-admin-item', ariaLabel: t('pickItem'), value: UI.adminItem, options: items.map(it => ({value: it.id, label: `${itemName(it)} (${catName(it.cat)})${it.hidden ? ' 🚫' : ''}${it.limited ? ' ⏳' : ''}`}))})}
     <div class="x-grid2">
@@ -847,17 +859,6 @@ function adminHTML() {
       ${dd({id: 'x-adm-crar', ariaLabel: t('rarity'), value: 'common', options: ['common', 'rare', 'epic', 'legendary'].map(x => ({value: x, label: rarName(x)}))})}
     </div>
     <button class="btn primary block" data-act="x-admin-custom-add" style="margin-top:8px">${esc(t('addItem'))}</button>
-
-    <label class="x-label">🚫 ${lang() === 'fa' ? 'مسدودسازی کاربر' : 'Block user'}</label>
-    ${(st.blocked || []).length ? (st.blocked || []).map(b => `<div class="x-lbrow">
-        <span class="grow small">🚫 ${esc(b.name || '')} ${b.username ? '@' + esc(b.username) : ''} <b class="ltr">${esc(b.user_id)}</b>${b.reason ? ' — ' + esc(b.reason) : ''}</span>
-        <button class="chip" data-act="x-admin-unblock" data-id="${esc(b.user_id)}">${lang() === 'fa' ? 'رفع مسدودی' : 'Unblock'}</button></div>`).join('')
-      : `<p class="small muted">${lang() === 'fa' ? 'فعلاً کسی مسدود نیست.' : 'Nobody is blocked.'}</p>`}
-    <div class="x-row" style="margin-top:8px">
-      <input id="x-adm-block" class="input num ltr" placeholder="${lang() === 'fa' ? 'آیدی عددی کاربر' : 'Numeric user ID'}" autocomplete="off">
-      <input id="x-adm-block-reason" class="input grow" placeholder="${lang() === 'fa' ? 'دلیل (اختیاری)' : 'Reason (optional)'}" autocomplete="off">
-      <button class="btn" data-act="x-admin-block">${lang() === 'fa' ? 'مسدود کن' : 'Block'}</button>
-    </div>
 
     ${r === 'owner' ? `<label class="x-label">${esc(t('admins'))}</label>
       ${admins.length ? admins.map(a => {

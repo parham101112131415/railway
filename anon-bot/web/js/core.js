@@ -381,7 +381,7 @@ function profilePage() {
     return `<div class="kv"><span>${GAMES[id].name}</span><span class="row" style="gap:10px">${stars(b ? b.stars : 0)}<b class="num" style="min-width:46px;text-align:left">${b ? fa(b.best) : '–'}</b></span></div>`;
   }).join('');
   const toggle = (k, t) => `<div class="kv"><span>${t}</span><button class="switch" role="switch" aria-checked="${S[k]}" aria-label="${t}" data-act="toggle" data-k="${k}"></button></div>`;
-  const ownerCard = (me.is_owner || (window.NOIRX && window.NOIRX.state && window.NOIRX.state.role !== 'user')) ? `<button class="pick" style="--c:#ffb648;margin-top:12px" data-act="admin-open"><span class="grow"><b style="font-size:16px;display:block">پنل مالک</b><span class="small muted">سکه و امتیاز بده یا کم کن</span></span></button>` : '';
+  const ownerCard = (me.is_owner || (window.NOIRX && window.NOIRX.state && window.NOIRX.state.role !== 'user')) ? `<button class="pick" style="--c:#ffb648;margin-top:12px" data-act="admin-open"><span class="grow"><b style="font-size:16px;display:block">پنل مالک</b><span class="small muted">سکه و امتیاز · 🚫 مسدودسازی کاربر · تنظیمات فروشگاه</span></span></button>` : '';
   return `<section>
     <div class="card ${eq.glow ? 'glow-' + eq.glow : ''}" style="margin-top:4px"><div class="row">${avatar(me.avatar_id, eq, 'lg')}
       <div class="grow"><h1 class="${nameCls(eq)}" style="font-size:21px">${eq.crown ? '👑 ' : ''}${esc(me.display_name)}</h1>
@@ -438,11 +438,12 @@ function adminPage() {
       <p class="small muted" style="margin:6px 0 12px">عدد منفی کم می‌کنه. موجودی هیچ‌وقت زیر صفر نمی‌ره.</p>
       <button class="btn primary block" data-act="admin-send">ارسال</button>
     </div>
+    ${window.NOIRX && window.NOIRX.state ? window.NOIRX.adminHTML() : ''}
     <div class="head"><h2>کاربران</h2></div>
     <div class="card"><input id="adm-q" class="input" placeholder="جست‌وجوی اسم، یوزرنیم یا آیدی" autocomplete="off" style="margin-bottom:6px">
       <div id="adm-users">${adminUsersHTML()}</div></div>
     <div class="head"><h2>آخرین ارسال‌ها</h2></div><div class="card" id="adm-log">${adminLogHTML()}</div>
-    ${window.NOIRX && window.NOIRX.state ? window.NOIRX.adminHTML() : ''}</section>`;
+</section>`;
 }
 async function adminLoad(q = '') {
   try {
