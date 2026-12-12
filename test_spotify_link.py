@@ -123,6 +123,66 @@ async def main():
     ent = bb._SPOTIFY_LINK_CACHE[bb._song_cache_key("هایده", "Aziztarin")]
     check("audd no-spotify -> isrc remembered", ent.get("isrc") == "USBMF9120635" and not ent.get("url"))
 
+    # 8) Spotify official search (embed anon token): Fadaei - Azadi case
+    #    2026-12-12 — track IS on Spotify, MusicBrainz has no record.
+    music = bb._music
+    AZADI = "https://open.spotify.com/track/22ggCD7PmMhQLIibG0FTu8"
+    orig_tok, orig_items = music._spotify_anon_token, music._spotify_search_items
+    music._spotify_anon_token = lambda force=False: "tok"
+    seen_queries = []
+
+    def fake_items(query, token):
+        seen_queries.append(query)
+        if query.startswith("isrc:"):
+            return [{"id": "22ggCD7PmMhQLIibG0FTu8", "name": "Azadi",
+                     "artists": [{"name": "Fadaei"}],
+                     "duration_ms": 180338,
+                     "album": {"name": "Rend"},
+                     "external_ids": {"isrc": "USCGH2606125"}}]
+        return [{"id": "00eAIGpo3ioA7dwQS7KMvF", "name": "Azadi",
+                 "artists": [{"name": "Khojaste"}], "duration_ms": 218345,
+                 "album": {"name": "Azadi"}, "external_ids": {}}]
+
+    music._spotify_search_items = fake_items
+    try:
+        url = music.spotify_search_url("Azadi", "Fadaei",
+                                       isrc="USCGH2606125", want_dur=180,
+                                       album="Rend")
+        check("spotify search ISRC -> Azadi track", url == AZADI)
+        check("spotify search asked ISRC first",
+              seen_queries and seen_queries[0] == "isrc:USCGH2606125")
+        # wrong-artist same-title candidate must be rejected
+        music._spotify_search_items = lambda q, t: fake_items("x", t)
+        url = music.spotify_search_url("Azadi", "Fadaei", want_dur=180)
+        check("spotify search wrong artist/duration rejected", url is None)
+    finally:
+        music._spotify_anon_token, music._spotify_search_items = \
+            orig_tok, orig_items
+
+    # 9) Dossier (fetch_full_info) fills Spotify even when source is
+    #    YouTube/Deezer — never "Spotify: ---" for a track on Spotify.
+    orig = (music._deezer_full, music._itunes_full, music._mb_full,
+            music._mb_search_full, music.spotify_search_url)
+    music._deezer_full = lambda *a, **k: {
+        "isrc": "USCGH2606125", "album": "Rend",
+        "deezer_url": "https://www.deezer.com/track/3758502562"}
+    music._itunes_full = lambda *a, **k: {}
+    music._mb_full = lambda isrc: {}
+    music._mb_search_full = lambda *a, **k: {}
+    music.spotify_search_url = lambda *a, **k: AZADI
+    try:
+        info = music.fetch_full_info(
+            "Azadi", "Fadaei",
+            {"title": "Azadi", "artist": "Fadaei", "duration": "3:00",
+             "sid": "yt:stjxXmZNdC8"})
+        check("dossier spotify_url filled from search",
+              info.get("spotify_url") == AZADI)
+        check("dossier text shows spotify link, not ---",
+              f"Spotify: {AZADI}" in music.build_dossier(info))
+    finally:
+        (music._deezer_full, music._itunes_full, music._mb_full,
+         music._mb_search_full, music.spotify_search_url) = orig
+
     print(f"\nALL PASS ({len(passed)})")
 
 

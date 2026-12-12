@@ -4678,9 +4678,20 @@ def _itunes_canonical(artist, title):
 
 
 def _spotify_fallback_lookup(artist, title, isrc=None):
-    """فالبک سینک (تو ترد اجرا می‌شه): MB با ISRC/جستجو → Deezer ISRC →
-    iTunes کاننیکال → MB دوباره. هیچ‌کدوم نشد → None (پیام نمی‌ره)."""
+    """فالبک سینک (تو ترد اجرا می‌شه): جستجوی رسمی اسپاتیفای (توکن ناشناس
+    embed، اول ISRC) → MB با ISRC/جستجو → Deezer ISRC → iTunes کاننیکال
+    → MB دوباره. هیچ‌کدوم نشد → None (پیام نمی‌ره)."""
     try:
+        # باید پیدا کنه (۲۰۲۶-۱۲-۱۲): خودِ اسپاتیفای رو بگرد، نه فقط
+        # MusicBrainz — آلبوم فدایی «Rend» تو MB هیچ رکوردی نداشت.
+        url = _music.spotify_search_url(title, artist, isrc=isrc)
+        if url:
+            tid = url.rsplit("/", 1)[-1]
+            # جستجو خودش سخت‌گیرانه‌ست (عنوان+خواننده/ISRC)؛ oEmbed فقط
+            # چک دومه — اگه oEmbed جواب نداد لینک پیدا‌شده رو دور نریز.
+            if not _spotify_oembed(tid)[0] or \
+                    _verify_spotify_candidate(tid, artist, title):
+                return url
         if isrc:
             url = _mb_lookup_spotify(artist, title, isrc=isrc)
             if url:

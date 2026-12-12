@@ -859,6 +859,207 @@ def _translit_fa_title(s):
     return " ".join(words)
 
 
+# ------------------------------------------------------- spotify search ----
+# دستور پرهام ۲۰۲۶-۱۲-۱۲ شب: «اگه پیدا نکرد نمیفرسته نداریم، باید پیدا کنه»
+# — فدایی «Azadi» تو اسپاتیفای بود ولی پرونده Spotify: --- نشون داد، چون
+# spotify_url فقط وقتی پر می‌شد که منبع خودِ اسپاتیفای باشه و فالبک
+# MusicBrainz هم برای آلبوم «Rend» هیچ رکوردی نداره (ISRC/بارکد/جستجو
+# هر سه خالی). راه واقعی: توکن ناشناسِ صفحه‌ی embed اسپاتیفای
+# (session.accessToken تو __NEXT_DATA__) + جستجوی رسمی api.spotify.com
+# اول با ISRC دقیق، بعد track+artist. تطابق سخت‌گیرانه‌ست: عنوان و
+# خواننده باید بخونن و مدت هم (اگه معلومه) نزدیک باشه — ترک اشتباه هرگز.
+_SPOTIFY_EMBED_SEEDS = ("1vScd1irK1jt3McYg8hwqt", "0sf12qNH5qcw8qpgymFOqD")
+_SPOTIFY_TOKEN_CACHE = {"token": None, "exp": 0.0}
+
+
+def _http_get_json(url, headers=None, timeout=15):
+    """(status, dict|None) — خطای شبکه = (None, None)."""
+    try:
+        req = urllib.request.Request(url, headers={**UA, **(headers or {})})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode("utf-8", "ignore"))
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception as e:
+        log.warning("spotify-search http failed: %s", type(e).__name__)
+        return None, None
+
+
+def _spotify_anon_token(force=False):
+    """توکن ناشناس embed اسپاتیفای، کش‌شده تا نزدیک انقضا."""
+    now = _time.time()
+    if not force and _SPOTIFY_TOKEN_CACHE["token"] and \
+            _SPOTIFY_TOKEN_CACHE["exp"] > now + 60:
+        return _SPOTIFY_TOKEN_CACHE["token"]
+    for seed in _SPOTIFY_EMBED_SEEDS:
+        try:
+            raw = http_get(f"https://open.spotify.com/embed/track/{seed}",
+                           timeout=15).decode("utf-8", "ignore")
+            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+                          raw, re.S)
+            if not m:
+                continue
+            sess = (json.loads(m.group(1))["props"]["pageProps"]["state"]
+                    ["settings"]["session"])
+            tok = sess.get("accessToken")
+            if tok:
+                exp_ms = sess.get("accessTokenExpirationTimestampMs") or 0
+                _SPOTIFY_TOKEN_CACHE["token"] = tok
+                _SPOTIFY_TOKEN_CACHE["exp"] = (exp_ms / 1000.0) if exp_ms \
+                    else now + 1800
+                return tok
+        except Exception as e:
+            log.warning("spotify embed token failed: %s", type(e).__name__)
+    return None
+
+
+def _spotify_search_items(query, token):
+    """آیتم‌های جستجوی رسمی اسپاتیفای؛ None = API جواب نداد."""
+    q = _uparse.quote(query)
+    status, d = _http_get_json(
+        f"https://api.spotify.com/v1/search?q={q}&type=track&limit=10",
+        headers={"Authorization": f"Bearer {token}"})
+    if status != 200 or not isinstance(d, dict):
+        log.warning("spotify search api status=%s q=%r", status, query)
+        return None
+    return (d.get("tracks") or {}).get("items") or []
+
+
+def _spotify_item_score(item, title, artist, want_dur=None, album=None,
+                        isrc=None):
+    """امتیاز تطابق یا None اگه کاندیدا رد بشه."""
+    if not isinstance(item, dict) or not item.get("id"):
+        return None
+    item_isrc = ((item.get("external_ids") or {}).get("isrc") or "").upper()
+    if isrc and item_isrc and item_isrc == str(isrc).upper():
+        return 100.0
+    nt, it = _norm_txt(title), _norm_txt(item.get("name"))
+    if not nt or not it:
+        return None
+    title_ok = nt == it or nt in it or it in nt
+    if not title_ok:
+        lt = _norm_txt(_translit_fa_title(title or ""))
+        title_ok = bool(lt) and (lt == it or lt in it or it in lt)
+    if not title_ok:
+        return None
+    score = 10.0 if nt == it else 8.0
+    na = _norm_txt(artist)
+    if na and na not in ("unknown", "نامشخص"):
+        names = [_norm_txt(a.get("name")) for a in item.get("artists") or []]
+        artist_ok = any(n and (n == na or n in na or na in n or
+                               _tok_sim(na, n) >= 0.6) for n in names)
+        if not artist_ok:
+            ta = _norm_txt(_translit(artist or ""))
+            artist_ok = bool(ta) and any(
+                n and (n == ta or n in ta or ta in n) for n in names)
+        if not artist_ok:
+            return None
+        score += 5.0
+    if want_dur:
+        dur_ms = item.get("duration_ms") or 0
+        if dur_ms:
+            dd = abs(int(dur_ms) / 1000.0 - int(want_dur))
+            if dd > 4:
+                return None
+            score += 3.0 if dd <= 2 else 1.0
+    if album:
+        alb = _norm_txt((item.get("album") or {}).get("name"))
+        if alb and _tok_sim(_norm_txt(album), alb) >= 0.6:
+            score += 2.0
+    return score
+
+
+def spotify_search_url(title, artist, isrc=None, want_dur=None, album=None):
+    """لینک واقعی ترک اسپاتیفای با جستجوی رسمی (ISRC → اسم+خواننده).
+
+    پیدا نشد/خطا → None. هرگز لینک /search/ برنمی‌گردونه."""
+    title = (title or "").strip()
+    artist = (artist or "").strip()
+    if not title:
+        return None
+    queries = []
+    if isrc:
+        queries.append(f"isrc:{isrc}")
+    if artist and artist.lower() != "unknown":
+        queries.append(f'track:"{title}" artist:"{artist}"')
+        queries.append(f"{artist} {title}")
+        lt = _translit_fa_title(title)
+        if lt and lt != title:
+            queries.append(f'track:"{lt}" artist:"{artist}"')
+    else:
+        queries.append(f'track:"{title}"')
+    token = _spotify_anon_token()
+    if not token:
+        return None
+    best, best_score = None, 0.0
+    refreshed = False
+    for query in dict.fromkeys(queries):
+        items = _spotify_search_items(query, token)
+        if items is None and not refreshed:
+            refreshed = True
+            token = _spotify_anon_token(force=True) or token
+            items = _spotify_search_items(query, token)
+        for item in items or []:
+            sc = _spotify_item_score(item, title, artist, want_dur, album,
+                                     isrc)
+            if sc and sc > best_score:
+                best, best_score = item, sc
+                if sc >= 100.0:
+                    break
+        if best_score >= 100.0:
+            break
+    if best:
+        url = f"https://open.spotify.com/track/{best['id']}"
+        log.info("spotify-search found %s - %s -> %s", artist, title, url)
+        return url
+    log.info("spotify-search not found %s - %s (isrc=%s)", artist, title, isrc)
+    return None
+
+
+def _songlink_spotify_url(info):
+    """لینک اسپاتیفای از صفحه‌ی song.link همون ترک (دیزر/اپل/یوتیوب).
+
+    بعضی وقتا لینک اسپاتیفای اونجا resolve شده‌ست؛ نبود → None."""
+    pages = []
+    m = re.search(r"deezer\.com/(?:[a-z]{2}/)?track/(\d+)",
+                  info.get("deezer_url") or "")
+    if m:
+        pages.append(f"https://song.link/d/{m.group(1)}")
+    m = re.search(r"[?&]i=(\d+)", info.get("apple_url") or "")
+    if m:
+        pages.append(f"https://song.link/i/{m.group(1)}")
+    m = re.search(r"youtube\.com/watch\?v=([A-Za-z0-9_-]{11})",
+                  info.get("youtube_url") or "")
+    if m:
+        pages.append(f"https://song.link/y/{m.group(1)}")
+    for page in pages:
+        try:
+            raw = http_get(page, timeout=15).decode("utf-8", "ignore")
+            mm = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+                           raw, re.S)
+            if not mm:
+                continue
+            data = json.loads(mm.group(1))
+            sections = (data["props"]["pageProps"]["pageData"]
+                        .get("sections") or [])
+            for sec in sections:
+                for link in sec.get("links") or []:
+                    if link.get("platform") != "spotify":
+                        continue
+                    url = link.get("url") or ""
+                    m2 = re.search(r"open\.spotify\.com/track/([A-Za-z0-9]{22})",
+                                   url)
+                    if m2:
+                        return f"https://open.spotify.com/track/{m2.group(1)}"
+                    uid = link.get("uniqueId") or ""
+                    m2 = re.search(r"spotify\|song\|([A-Za-z0-9]{22})", uid)
+                    if m2:
+                        return f"https://open.spotify.com/track/{m2.group(1)}"
+        except Exception as e:
+            log.warning("songlink lookup failed: %s", type(e).__name__)
+    return None
+
+
 def fetch_full_info(title, artist, base=None, want_dur=None):
     """Cross-source full metadata for a song. Merges into a copy of base.
 
@@ -915,6 +1116,20 @@ def fetch_full_info(title, artist, base=None, want_dur=None):
             info["soundcloud_url"] = info["sc_url"]
     elif sid and ":" not in sid:
         info["spotify_url"] = f"https://open.spotify.com/track/{sid}"
+    if not info.get("spotify_url"):
+        # باید پیدا کنه: جستجوی رسمی اسپاتیفای با ISRC/اسم+خواننده،
+        # بعد song.link همون ترک. «---» فقط وقتی واقعاً تو اسپاتیفای نیست.
+        try:
+            _sp = spotify_search_url(t, a, isrc=info.get("isrc"),
+                                     want_dur=want_dur,
+                                     album=info.get("album"))
+            if not _sp:
+                _sp = _songlink_spotify_url(info)
+            if _sp:
+                info["spotify_url"] = _sp
+        except Exception as e:
+            log.warning("spotify search in full_info failed: %s",
+                        type(e).__name__)
     return info
 
 
