@@ -13,6 +13,7 @@ import noir_catalog as catalog_mod
 import noir_core as core
 import noir_extra as extra
 import noir_mirror as mirror
+import noir_owner as owner
 import noir_rooms as rooms
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -43,6 +44,7 @@ core.init_db()
 extra.register_catalog()
 extra.init_extra()
 rooms.init_rooms()
+owner.init_owner()
 
 app = FastAPI(title="NOIR Mini App API", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -74,6 +76,10 @@ def _item_label(item_id) -> str:
     return f"{name} ({item_id})" if name != item_id else item_id
 
 
+def trunc_broadcast(body: dict) -> str:
+    return str(body.get("text") or "")[:200]
+
+
 def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
     """(action, detail) for an action endpoint; ('', '') = don't mirror."""
     profile = resp.get("profile") or {}
@@ -97,6 +103,8 @@ def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
     if path == "/api/admin/grant":
         return "گرنت ادمین زد", (f"به {body.get('target')} — "
                                   f"{body.get('coins', 0)} سکه، {body.get('xp', 0)} امتیاز")
+    if path == "/api/owner/broadcast":
+        return "پیام همگانی فرستاد", trunc_broadcast(body)
     if path == "/api/x/prefs":
         return "تنظیمات مینی‌اپ رو عوض کرد", f"زبان: {body.get('lang')}، حالت: {body.get('mode')}"
     if path == "/api/x/buy":
@@ -213,6 +221,8 @@ def who(init_data: str | None) -> dict:
     except core.ApiError as e:
         print(f"[auth] FAIL len={len(init_data or '')} status={e.status}", flush=True)
         raise
+    if core.maintenance_on() and not core.is_parham(int(user.get("id") or 0)):
+        raise core.ApiError(503, "maintenance: 🔧 مینی‌اپ در حال تعمیراته. کمی بعد دوباره سر بزن.")
     if core.blocked_now(int(user.get("id") or 0)):
         raise core.ApiError(403, "blocked: 🚫 حساب شما مسدود شده و نمی‌تونید از ربات و مینی‌اپ استفاده کنید.")
     print(f"[auth] OK user={user.get('id')}", flush=True)
@@ -447,6 +457,30 @@ def room_state(code: str = "", x_telegram_init_data: str | None = Header(default
 def room_action(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
     d = body.model_dump()
     return rooms.action(who(x_telegram_init_data), str(d.get("code", "")), d.get("action") or {})
+
+# ---------------------------------------------------------------- owner panel
+# Parham-only (broadcast: all owners). Server-enforced in noir_owner.
+
+@app.get("/api/owner/state")
+def owner_state(x_telegram_init_data: str | None = Header(default=None)):
+    return owner.state(who(x_telegram_init_data))
+
+
+@app.post("/api/owner/action")
+def owner_action(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return owner.action(who(x_telegram_init_data), body.model_dump())
+
+
+@app.post("/api/owner/broadcast")
+def owner_broadcast(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
+    return owner.broadcast(who(x_telegram_init_data),
+                           str(body.model_dump().get("text") or ""), BOT_TOKEN)
+
+
+@app.get("/api/owner/broadcast/status")
+def owner_broadcast_status(x_telegram_init_data: str | None = Header(default=None)):
+    return owner.broadcast_status(who(x_telegram_init_data))
+
 
 @app.get("/")
 def index():

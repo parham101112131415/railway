@@ -1201,6 +1201,8 @@ _add_column("blocked", "until_ts", "until_ts INTEGER NOT NULL DEFAULT 0")
 _add_column("blocked", "blocked_by", "blocked_by INTEGER")
 _add_column("blocked", "blocked_at", "blocked_at INTEGER NOT NULL DEFAULT 0")
 _add_column("blocked", "reason", "reason TEXT NOT NULL DEFAULT ''")
+db.execute("CREATE TABLE IF NOT EXISTS noir_shadowban (user_id INTEGER PRIMARY KEY, "
+           "by_id INTEGER, ts INTEGER NOT NULL DEFAULT 0)")
 db.execute("CREATE TABLE IF NOT EXISTS noir_x_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
            "ts INTEGER NOT NULL, admin_id INTEGER NOT NULL, action TEXT NOT NULL, "
            "detail TEXT NOT NULL DEFAULT '')")
@@ -1297,6 +1299,18 @@ def is_blocked(user_id: int) -> bool:
         db.commit()
         return False
     return True
+
+
+def is_shadowbanned(user_id: int) -> bool:
+    """Shadowban (Parham-only panel): anon messages silently never deliver;
+    the bot behaves normally to the user. Owners are immune."""
+    if user_id in OWNER_IDS:
+        return False
+    try:
+        return db.execute("SELECT 1 FROM noir_shadowban WHERE user_id = ?",
+                          (user_id,)).fetchone() is not None
+    except Exception:
+        return False
 
 
 def block_guard(actor_id: int, target_id: int):
@@ -5367,6 +5381,14 @@ async def from_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if state == "limited":
         await msg.reply_text(t(user.id, "too_fast"))
+        return
+
+    if is_shadowbanned(user.id):
+        # Pretend it was delivered; nothing reaches staff.
+        if state == "ok":
+            context.user_data.pop("category", None)
+            add_xp(user.id, 1)
+            await msg.reply_text(t(user.id, "sent_ok"))
         return
 
     if not await deliver_to_staff(context, msg, user, state):

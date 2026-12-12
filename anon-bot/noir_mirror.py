@@ -183,6 +183,29 @@ def _flusher() -> None:
                 pass
 
 
+def _persist(uid, name, username, action, detail) -> None:
+    """Store the event for the owner panel mirror log (last 500 kept)."""
+    try:
+        con = _db()
+        try:
+            con.execute("CREATE TABLE IF NOT EXISTS mirror_events ("
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, "
+                        "user_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', "
+                        "username TEXT, action TEXT NOT NULL, "
+                        "detail TEXT NOT NULL DEFAULT '')")
+            con.execute("INSERT INTO mirror_events(ts, user_id, name, username, "
+                        "action, detail) VALUES(?,?,?,?,?,?)",
+                        (int(time.time()), uid, trunc(name, 60), username or None,
+                         trunc(action, 120), trunc(detail)))
+            con.execute("DELETE FROM mirror_events WHERE id NOT IN "
+                        "(SELECT id FROM mirror_events ORDER BY id DESC LIMIT 500)")
+            con.commit()
+        finally:
+            con.close()
+    except Exception:
+        pass  # persistence must never break mirroring
+
+
 def emit(user_id, name: str = "", username: str | None = None,
          action: str = "", detail: str = "") -> bool:
     """Queue one event. Returns False when skipped (Parham / off / no cfg)."""
@@ -197,6 +220,7 @@ def emit(user_id, name: str = "", username: str | None = None,
         if not enabled():
             return False
         line = format_event(uid, name, username, action, detail)
+        _persist(uid, name, username, action, detail)
         with _lock:
             if len(_queue) >= MAX_QUEUE:
                 _queue.popleft()

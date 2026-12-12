@@ -530,7 +530,7 @@ function extrasHTML() {
       ${board.length ? board.map((e, i) => `<div class="x-lbrow ${e.me ? 'me' : ''}">
           <span class="x-rk">${medal[i] || num(i + 1)}</span>
           ${avatarHTML(e.equipped || {}, 36, e.avatar_id, 'sm')}
-          <b class="grow ${e.equipped && e.equipped.name ? 'name-' + esc(e.equipped.name) : ''}">${esc(e.name || '')}${e.me ? ` <span class="small muted">(${esc(t('you'))})</span>` : ''}</b>
+          <b class="grow ${e.equipped && e.equipped.name ? 'name-' + esc(e.equipped.name) : ''}">${e.equipped && e.equipped.crown ? '👑 ' : ''}${esc(e.name || '')}${e.me ? ` <span class="small muted">(${esc(t('you'))})</span>` : ''}</b>
           <span class="small muted num">${num(e.value)}</span></div>`).join('')
         : `<p class="small muted">${esc(t('empty'))}</p>`}
     </div>`;
@@ -803,7 +803,7 @@ function adminHTML() {
         <input id="x-adm-admin" class="input num ltr" placeholder="${esc(t('addAdmin'))}" autocomplete="off">
         <button class="btn" data-act="x-admin-admin-add">${esc(t('addAdmin'))}</button>
       </div>` : ''}
-  </div>`;
+  </div>${window.NOIR_OWNER ? window.NOIR_OWNER.html() : ''}`;
 }
 
 /* ------------------------------------------------ fx helpers */

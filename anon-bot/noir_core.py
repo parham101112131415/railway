@@ -182,6 +182,12 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS noir_admin_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, admin_id INTEGER NOT NULL,
             target_id INTEGER NOT NULL, coins INTEGER NOT NULL, xp INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS noir_owner_flags (
+            user_id INTEGER PRIMARY KEY,
+            level_override INTEGER, streak_override INTEGER,
+            crown INTEGER NOT NULL DEFAULT 0, invisible INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS noir_shadowban (
+            user_id INTEGER PRIMARY KEY, by_id INTEGER, ts INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS noir_daily (
             user_id INTEGER NOT NULL, day TEXT NOT NULL,
             plays INTEGER NOT NULL DEFAULT 0, games TEXT NOT NULL DEFAULT '',
@@ -212,6 +218,55 @@ def blocked_now(uid: int, now: float | None = None) -> bool:
             return False
         row = con.execute("SELECT until_ts FROM blocked WHERE user_id=?", (uid,)).fetchone()
     return bool(row) and (not row["until_ts"] or row["until_ts"] > now)
+
+
+def parham_id() -> int:
+    try:
+        return int(os.getenv("PARHAM_ID", "8055210419") or 8055210419)
+    except ValueError:
+        return 8055210419
+
+
+def is_parham(uid) -> bool:
+    return int(uid) == parham_id()
+
+
+def owner_flags(con, uid: int) -> dict:
+    """Parham-only panel flags (level/streak override, crown, invisibility)."""
+    try:
+        row = con.execute("SELECT * FROM noir_owner_flags WHERE user_id=?",
+                          (int(uid),)).fetchone()
+    except Exception:
+        row = None
+    if not row:
+        return {"level_override": None, "streak_override": None,
+                "crown": 0, "invisible": 0}
+    return {"level_override": row["level_override"],
+            "streak_override": row["streak_override"],
+            "crown": int(row["crown"] or 0), "invisible": int(row["invisible"] or 0)}
+
+
+def invisible_ids(con) -> set:
+    try:
+        return {r[0] for r in con.execute(
+            "SELECT user_id FROM noir_owner_flags WHERE invisible=1")}
+    except Exception:
+        return set()
+
+
+def maintenance_on(con=None) -> bool:
+    """Maintenance mode: miniapp closed for everyone except Parham."""
+    own = con is None
+    if own:
+        con = sqlite3.connect(DB_PATH, timeout=5)
+    try:
+        row = con.execute("SELECT value FROM settings WHERE key='maintenance_mode'").fetchone()
+        return bool(row) and str(row[0]).strip() in ("1", "on", "true")
+    except Exception:
+        return False
+    finally:
+        if own:
+            con.close()
 
 
 # ---------------------------------------------------------------- telegram auth
@@ -255,7 +310,7 @@ def clean_name(raw: str) -> str:
     return name[:20]
 
 
-def level_info(xp: int) -> dict:
+def level_info(xp: int, override: int | None = None) -> dict:
     idx = 0
     for i, (floor, _, _) in enumerate(LEVELS):
         if xp >= floor:
@@ -263,8 +318,19 @@ def level_info(xp: int) -> dict:
     floor, fa, en = LEVELS[idx]
     nxt = LEVELS[idx + 1][0] if idx + 1 < len(LEVELS) else None
     progress = 1.0 if nxt is None else (xp - floor) / (nxt - floor)
-    return {"index": idx + 1, "count": len(LEVELS), "title": fa, "title_en": en,
-            "floor": floor, "next": nxt, "progress": round(progress, 4)}
+    out = {"index": idx + 1, "count": len(LEVELS), "title": fa, "title_en": en,
+           "floor": floor, "next": nxt, "progress": round(progress, 4)}
+    if override is not None:
+        ov = max(1, int(override))
+        out["index"] = ov
+        if ov > len(LEVELS):
+            out["title"] = "افسانه‌ی ابدی"
+            out["title_en"] = "Eternal Legend"
+            out["progress"] = 1.0
+            out["next"] = None
+        elif ov >= 1:
+            out["title"], out["title_en"] = LEVELS[ov - 1][1], LEVELS[ov - 1][2]
+    return out
 
 
 def stars_for(game_id: str, score: int) -> int:
@@ -313,6 +379,9 @@ def streak_info(con, uid: int, now: float | None = None) -> dict:
     while cursor.isoformat() in have:
         streak += 1
         cursor -= timedelta(days=1)
+    ov = owner_flags(con, uid)["streak_override"]
+    if ov is not None:
+        streak = max(0, int(ov))
     nxt_streak = streak if claimed_today else streak + 1
     return {"streak": streak, "claimed_today": claimed_today,
             "next_coins": 20 + min(max(nxt_streak - 1, 0), 6) * 5}
@@ -340,6 +409,12 @@ def cosmetics(con, ids) -> dict:
         item = ITEMS.get(r["item_id"])
         if item:
             out[r["user_id"]][item["cat"]] = r["item_id"]
+    try:
+        for r in con.execute(
+                f"SELECT user_id FROM noir_owner_flags WHERE crown=1 AND user_id IN ({marks})", ids):
+            out[r["user_id"]]["crown"] = 1
+    except Exception:
+        pass
     return out
 
 
@@ -354,14 +429,16 @@ def snapshot(con, uid: int, now: float | None = None) -> dict:
     plays = con.execute("SELECT COALESCE(SUM(plays),0) AS n FROM noir_scores WHERE user_id=?", (uid,)).fetchone()["n"]
     best = {r["game_id"]: {"best": r["best"], "stars": r["stars_best"], "plays": r["plays"]}
             for r in con.execute("SELECT game_id, best, plays, stars_best FROM noir_scores WHERE user_id=?", (uid,))}
+    flags = owner_flags(con, uid)
     return {
         "user_id": uid,
         "is_owner": is_owner(uid),
+        "is_parham": is_parham(uid),
         "display_name": p["display_name"],
         "avatar_id": p["avatar_id"],
         "coins": p["coins"],
         "xp": xp,
-        "level": level_info(xp),
+        "level": level_info(xp, flags["level_override"]),
         "owned": [r["item_id"] for r in inv if r["item_id"] in ITEMS],
         "equipped": cosmetics(con, [uid]).get(uid, {}),
         "daily": st,
@@ -608,7 +685,7 @@ def leaderboard(user: dict, board: str, limit: int = 20, now: float | None = Non
         if board == "xp":
             rows = con.execute("""SELECT p.user_id, p.display_name, p.avatar_id, u.xp AS value
                                   FROM noir_profiles p JOIN users u ON u.user_id=p.user_id
-                                  WHERE u.xp>0 ORDER BY u.xp DESC, p.created_at ASC LIMIT ?""", (limit,)).fetchall()
+                                  WHERE u.xp>0 ORDER BY u.xp DESC, p.created_at ASC LIMIT ?""", (limit + 10,)).fetchall()
             mine = con.execute("SELECT xp AS v FROM users WHERE user_id=?", (uid,)).fetchone()
             my_value = mine["v"] if mine else 0
             my_rank = (1 + con.execute("""SELECT COUNT(*) AS n FROM noir_profiles p JOIN users u ON u.user_id=p.user_id
@@ -617,12 +694,16 @@ def leaderboard(user: dict, board: str, limit: int = 20, now: float | None = Non
             rows = con.execute("""SELECT s.user_id, p.display_name, p.avatar_id, s.best AS value
                                   FROM noir_scores s JOIN noir_profiles p ON p.user_id=s.user_id
                                   WHERE s.game_id=? AND s.best>0 ORDER BY s.best DESC, s.updated_at ASC LIMIT ?""",
-                               (board, limit)).fetchall()
+                               (board, limit + 10)).fetchall()
             mine = con.execute("SELECT best AS v FROM noir_scores WHERE user_id=? AND game_id=?",
                                (uid, board)).fetchone()
             my_value = mine["v"] if mine else 0
             my_rank = (1 + con.execute("SELECT COUNT(*) AS n FROM noir_scores WHERE game_id=? AND best>?",
                                        (board, my_value)).fetchone()["n"]) if my_value else None
+        hidden = invisible_ids(con)
+        rows = [r for r in rows if r["user_id"] not in hidden][:limit]
+        if uid in hidden:
+            my_rank = None
         look = cosmetics(con, [r["user_id"] for r in rows])
         entries = [{"rank": i + 1, "name": r["display_name"], "avatar_id": r["avatar_id"], "value": r["value"],
                     "me": r["user_id"] == uid, "equipped": look.get(r["user_id"], {})}

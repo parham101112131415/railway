@@ -405,7 +405,9 @@ def init_extra(now: float | None = None) -> None:
 # ---------------------------------------------------------------- state
 
 def _leaderboard(con, uid, value_sql: str) -> list:
-    rows = con.execute(value_sql, ()).fetchall()
+    hidden = core.invisible_ids(con)
+    rows = [r for r in con.execute(value_sql, ()).fetchall()
+            if r["user_id"] not in hidden][:20]
     look = core.cosmetics(con, [r["user_id"] for r in rows])
     return [{"name": r["display_name"], "avatar_id": r["avatar_id"], "value": r["value"],
              "me": r["user_id"] == uid, "equipped": look.get(r["user_id"], {})} for r in rows]
@@ -475,6 +477,8 @@ def _state(con, uid, now: float) -> dict:
         stats = {"users": r["users"], "coins_total": r["total"]}
 
     return {
+        "is_parham": core.is_parham(uid),
+        "maintenance": core.maintenance_on(con),
         "prefs": {"lang": pref["lang"] if pref else "fa",
                   "mode": pref["mode"] if pref else "dark"},
         "role": role,
@@ -501,15 +505,15 @@ def _state(con, uid, now: float) -> dict:
         "leaderboard": {
             "coins": _leaderboard(con, uid,
                 "SELECT user_id, display_name, avatar_id, coins AS value FROM noir_profiles "
-                "ORDER BY coins DESC, created_at ASC LIMIT 20"),
+                "ORDER BY coins DESC, created_at ASC LIMIT 30"),
             "xp": _leaderboard(con, uid,
                 "SELECT p.user_id, p.display_name, p.avatar_id, u.xp AS value FROM noir_profiles p "
                 "JOIN users u ON u.user_id=p.user_id WHERE u.xp>0 "
-                "ORDER BY u.xp DESC, p.created_at ASC LIMIT 20"),
+                "ORDER BY u.xp DESC, p.created_at ASC LIMIT 30"),
             "wins": _leaderboard(con, uid,
                 "SELECT p.user_id, p.display_name, p.avatar_id, SUM(w.wins) AS value "
                 "FROM noir_wins w JOIN noir_profiles p ON p.user_id=w.user_id "
-                "GROUP BY w.user_id ORDER BY value DESC LIMIT 20"),
+                "GROUP BY w.user_id ORDER BY value DESC LIMIT 30"),
         },
         "profile": core.snapshot(con, uid, now),
         "admins": sorted(_all_admins(con)) if role == "owner" else [],

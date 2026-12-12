@@ -260,7 +260,7 @@ function homePage() {
     ${demo ? '<div class="demo-note">حالت نمایشی: بازی‌ها کار می‌کنن ولی چیزی ذخیره نمی‌شه. برای ذخیره‌ی امتیاز از داخل ربات وارد شو.<br><small dir="ltr">${launchDiag()}</small></div>' : ''}
     <div class="player ${eq.glow ? 'glow-' + eq.glow : ''}">
       <div class="row" style="margin-bottom:16px">${avatar(me.avatar_id, eq, 'lg')}
-        <div class="grow"><div class="small muted">خوش اومدی</div><h1 class="${nameCls(eq)}" style="font-size:21px">${esc(me.display_name)}</h1></div></div>
+        <div class="grow"><div class="small muted">خوش اومدی</div><h1 class="${nameCls(eq)}" style="font-size:21px">${eq.crown ? '👑 ' : ''}${esc(me.display_name)}</h1></div></div>
       ${levelBlock(me)}
       <div class="wallet"><span class="pill num"><span class="coin-ico"></span>${fa(me.coins)}</span>
         <span class="pill num"><span class="xp-ico"></span>${fa(me.xp)} امتیاز</span></div>
@@ -307,7 +307,7 @@ function boardHTML() {
   if (b.error) return `<div class="empty">${esc(b.error)}</div>`;
   if (!b.entries.length) return '<div class="empty">هنوز کسی ثبت نشده. اولین نفر تو باش.</div>';
   const rows = b.entries.map(e => `<li class="${e.me ? 'me' : ''}"><span class="rk num">${fa(e.rank)}</span>${avatar(e.avatar_id, e.equipped, 'sm')}
-    <span class="grow ${nameCls(e.equipped)}">${esc(e.name)}</span><span class="val num">${fa(e.value)}</span></li>`).join('');
+    <span class="grow ${nameCls(e.equipped)}">${e.equipped && e.equipped.crown ? '👑 ' : ''}${esc(e.name)}</span><span class="val num">${fa(e.value)}</span></li>`).join('');
   const inList = b.entries.some(e => e.me);
   const mine = !inList && b.me.rank ? `<div class="kv" style="margin-top:6px"><span>رتبه‌ی تو: <b class="num">${fa(b.me.rank)}</b></span><b class="num">${fa(b.me.value)}</b></div>` : '';
   return `<ol class="lb">${rows}</ol>${mine}`;
@@ -384,7 +384,7 @@ function profilePage() {
   const ownerCard = (me.is_owner || (window.NOIRX && window.NOIRX.state && window.NOIRX.state.role !== 'user')) ? `<button class="pick" style="--c:#ffb648;margin-top:12px" data-act="admin-open"><span class="grow"><b style="font-size:16px;display:block">پنل مالک</b><span class="small muted">سکه و امتیاز بده یا کم کن</span></span></button>` : '';
   return `<section>
     <div class="card ${eq.glow ? 'glow-' + eq.glow : ''}" style="margin-top:4px"><div class="row">${avatar(me.avatar_id, eq, 'lg')}
-      <div class="grow"><h1 class="${nameCls(eq)}" style="font-size:21px">${esc(me.display_name)}</h1>
+      <div class="grow"><h1 class="${nameCls(eq)}" style="font-size:21px">${eq.crown ? '👑 ' : ''}${esc(me.display_name)}</h1>
       <div class="muted small">${esc(me.level.title)}، سطح ${fa(me.level.index)}</div>
       <div class="row small" style="gap:14px;margin-top:6px"><span class="num"><span class="xp-ico"></span> ${fa(me.xp)}</span><span class="num"><span class="coin-ico"></span> ${fa(me.coins)}</span></div></div></div></div>
 
@@ -762,7 +762,12 @@ async function boot() {
   if (demo) setMe(guestMe());
   else {
     try { setMe(await api('/api/me')); }
-    catch (e) { $('#view').innerHTML = `<section><div class="empty">${esc(e.message)}</div></section>`; return; }
+    catch (e) {
+      $('#view').innerHTML = e.status === 503
+        ? `<section><div class="empty" style="font-size:17px;line-height:2">🔧<br><b>مینی‌اپ در حال تعمیراته</b><br><span class="small muted">کمی بعد دوباره سر بزن.</span></div></section>`
+        : `<section><div class="empty">${esc(e.message)}</div></section>`;
+      return;
+    }
   }
   if (!demo && window.NOIRX) { try { await window.NOIRX.load(); } catch (e) { console.warn('NOIRX load', e); } }
   render();
