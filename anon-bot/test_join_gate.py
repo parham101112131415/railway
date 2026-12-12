@@ -162,12 +162,28 @@ async def bot_tests():
     upd, answers = inline_update(MEMBER, "hokm")
     assert not await expect_stop(bot.join_gate(upd, ctx)) and answers == []
 
-    # --- membership cache: repeated gate checks don't re-hit the API
+    # --- membership cache: only a <=3s burst absorber, never minutes.
+    #     Leaving the channel must lock the user out on the next tap.
+    assert bot._MEMBER_TTL_OK <= 3 and bot._MEMBER_TTL_MISSING <= 3
     ctx = fake_ctx()
     member_calls.clear()
     for _ in range(3):
         assert not await expect_stop(bot.join_gate(msg_update(MEMBER, "سلام"), ctx))
-    assert len(member_calls) == 1, member_calls
+    assert len(member_calls) == 1, member_calls  # burst absorbed
+
+    def expire_bot_cache(c):
+        for k, (ts, missing, ttl) in list(c.bot_data["member_cache"].items()):
+            c.bot_data["member_cache"][k] = (ts - 10, missing, ttl)
+
+    # member leaves the channel -> next update blocked with join prompt
+    MEMBERS.discard(MEMBER)
+    expire_bot_cache(ctx)
+    assert await expect_stop(bot.join_gate(msg_update(MEMBER, bot.BTN_SEND), ctx))
+    assert len(ctx.bot.sent) == 1 and "عضو" in ctx.bot.sent[0][1]
+    # rejoins -> passes again
+    MEMBERS.add(MEMBER)
+    expire_bot_cache(ctx)
+    assert not await expect_stop(bot.join_gate(msg_update(MEMBER, bot.BTN_SEND), ctx))
 
     # --- check_join: still not joined -> alert, no menu
     ctx = fake_ctx()
@@ -248,7 +264,8 @@ assert api.who(signed(MEMBER))["id"] == MEMBER
 assert api.who(signed(OWNER))["id"] == OWNER
 assert api.who(signed(ADMIN))["id"] == ADMIN
 
-# cache: repeated polling doesn't re-hit getChatMember
+# cache: only a <=3s burst absorber, never minutes
+assert api._MEMBER_TTL_OK <= 3 and api._MEMBER_TTL_MISSING <= 3
 api_calls.clear()
 for _ in range(3):
     assert api.who(signed(MEMBER))["id"] == MEMBER
@@ -261,6 +278,19 @@ api_members.add(OUTSIDER)
 expect_join_err(OUTSIDER)                       # still cached negative
 assert api.who(signed(OUTSIDER), fresh=True)["id"] == OUTSIDER
 assert api.who(signed(OUTSIDER))["id"] == OUTSIDER  # positive now cached
+
+# member leaves the channel -> next request 403 join_required
+def expire_api_cache():
+    for k, (ts, missing, ttl) in list(api._member_cache.items()):
+        api._member_cache[k] = (ts - 10, missing, ttl)
+
+assert api.who(signed(MEMBER))["id"] == MEMBER
+api_members.discard(MEMBER)
+expire_api_cache()
+expect_join_err(MEMBER)
+api_members.add(MEMBER)
+expire_api_cache()
+assert api.who(signed(MEMBER))["id"] == MEMBER
 
 # fail-open on Bot API error (bot-not-admin): never lock everyone out
 api._member_cache.clear()

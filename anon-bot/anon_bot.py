@@ -1523,13 +1523,14 @@ def channel_link(ch: str) -> str:
     return ""
 
 
-# Membership cache: the join gate runs on EVERY private update, so don't
-# hit get_chat_member per tap. Members cached 5 min, non-members 30 s
-# («عضو شدم» bypasses with fresh=True). Key includes the channel list so
-# panel changes to req_channels invalidate naturally.
-_MEMBER_TTL_OK = 300
-_MEMBER_TTL_MISSING = 30
-_MEMBER_TTL_ERROR = 60
+# Membership cache: at most 3 s, only to absorb parallel bursts. Parham's
+# rule: leaving the channel must lock the user out on the very next tap —
+# a 5-min positive cache let leavers keep using the bot. («عضو شدم»
+# bypasses with fresh=True.) Key includes the channel list so panel
+# changes to req_channels invalidate naturally.
+_MEMBER_TTL_OK = 3
+_MEMBER_TTL_MISSING = 3
+_MEMBER_TTL_ERROR = 3
 
 
 async def missing_channels(context: ContextTypes.DEFAULT_TYPE, user_id: int,

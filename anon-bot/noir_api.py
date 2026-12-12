@@ -242,8 +242,10 @@ async def owner_mirror_mw(request: Request, call_next):
 # عضویت اجباری in the miniapp too: same channels as the bot (CHANNEL env +
 # req_channels setting in the shared DB), checked server-side via
 # getChatMember on every authenticated request. Owners/admins exempt.
-# Results cached (member 5 min, non-member 45 s) so polling endpoints
-# don't hammer the Bot API; the join screen's retry passes fresh=1.
+# Results cached at most 3 s, only to absorb parallel page-load bursts:
+# leaving the channel must lock the user out on the next request (a 5-min
+# positive cache let leavers keep using the miniapp). The join screen's
+# retry passes fresh=1.
 # Fail-open on Bot API errors, exactly like the bot's missing_channels.
 import ssl as _ssl
 import threading as _threading
@@ -255,9 +257,9 @@ CHANNEL_LINK = os.getenv("CHANNEL_LINK") or (
     f"https://t.me/{CHANNEL.lstrip('@')}" if CHANNEL.startswith("@") else "")
 _member_cache: dict = {}
 _member_lock = _threading.Lock()
-_MEMBER_TTL_OK = 300
-_MEMBER_TTL_MISSING = 45
-_MEMBER_TTL_ERROR = 60
+_MEMBER_TTL_OK = 3
+_MEMBER_TTL_MISSING = 3
+_MEMBER_TTL_ERROR = 3
 
 
 def _setting(key: str) -> str:
