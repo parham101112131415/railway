@@ -8017,7 +8017,7 @@ def _srt_timestamp(seconds):
     return f"{h:02d}:{m:02d}:{s:06.3f}".replace(".", ",")
 
 
-async def _groq_transcribe(audio_path, language=None):
+async def _groq_transcribe(audio_path, language=None, prompt=None):
     """
     Whisper روی Groq با timestamp در سطح segment و word.
     word timestamp برای هماهنگ‌کردن متن با Speaker Diarization استفاده می‌شود.
@@ -8039,6 +8039,8 @@ async def _groq_transcribe(audio_path, language=None):
             form.add_field("timestamp_granularities[]", "word")
             if language:
                 form.add_field("language", language)
+            if prompt:
+                form.add_field("prompt", prompt)
             async with aiohttp.ClientSession(trust_env=True) as sess:
                 async with sess.post(
                     "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -8114,6 +8116,61 @@ async def _gemini_transcribe(audio_path):
         return text
     except Exception as e:
         print(f"[fullaudio] Gemini رونویسی ناموفق: "
+              f"{type(e).__name__}: {e}", flush=True)
+        return ""
+
+
+async def _openrouter_transcribe(audio_path):
+    """فالبک رونویسی با مدل صوتی روی OpenRouter (کلیدش توی env هست).
+    تست زنده‌ی ۲۰۲۶-۱۲-۱۳: Whisper فقط «موسیقی» برگردوند و کلید
+    Gemini مستقیم 401 داد؛ این مسیر باید متن آهنگ رو دربیاره."""
+    key = os.environ.get("OPENROUTER_API_KEY") or ""
+    if not key:
+        print("[fullaudio] OPENROUTER_API_KEY نیست — رونویسی رد شد",
+              flush=True)
+        return ""
+    import aiohttp
+    import base64 as _b64
+    try:
+        with open(audio_path, "rb") as f:
+            raw = f.read()
+        if not raw or len(raw) > 18 * 1024 * 1024:
+            print(f"[fullaudio] OpenRouter رونویسی رد شد: حجم {len(raw)}",
+                  flush=True)
+            return ""
+        ext = os.path.splitext(audio_path)[1].lower().lstrip(".")
+        fmt = ext if ext in ("mp3", "wav", "ogg", "m4a", "webm") else "mp3"
+        model = (os.environ.get("OPENROUTER_TRANSCRIBE_MODEL")
+                 or "google/gemini-2.5-flash")
+        body = {"model": model, "messages": [{"role": "user", "content": [
+            {"type": "text",
+             "text": "Transcribe the spoken/sung words in this audio "
+                     "exactly as heard, in the original language and "
+                     "script (Persian words in Persian script). "
+                     "Output only the transcript text, nothing else."},
+            {"type": "input_audio",
+             "input_audio": {"data": _b64.b64encode(raw).decode(),
+                             "format": fmt}},
+        ]}]}
+        async with aiohttp.ClientSession(trust_env=True) as sess:
+            async with sess.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                json=body, headers={"Authorization": f"Bearer {key}"},
+                timeout=aiohttp.ClientTimeout(total=180),
+            ) as resp:
+                status = resp.status
+                data = await resp.json()
+        if status != 200:
+            print(f"[fullaudio] OpenRouter رونویسی خطا status={status}: "
+                  f"{str(data)[:200]}", flush=True)
+            return ""
+        text = ((((data.get("choices") or [{}])[0].get("message")
+                  or {}).get("content")) or "").strip()
+        print(f"[fullaudio] OpenRouter رونویسی ok text={text[:160]!r}",
+              flush=True)
+        return text
+    except Exception as e:
+        print(f"[fullaudio] OpenRouter رونویسی ناموفق: "
               f"{type(e).__name__}: {e}", flush=True)
         return ""
 
@@ -9152,7 +9209,10 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         _fa_qs, _auto_qs = [], []
         for _lang in ("fa", None):
             try:
-                _segs = await _groq_transcribe(audio_path, language=_lang)
+                _segs = await _groq_transcribe(
+                    audio_path, language=_lang,
+                    prompt=("متن آهنگ فارسی، خواننده می‌خواند:"
+                            if _lang == "fa" else None))
             except Exception as _e:
                 print(f"[fullaudio] رونویسی {_lang} خطا: "
                       f"{type(_e).__name__}: {_e}", flush=True)
@@ -9164,7 +9224,11 @@ async def execute_ig_full_audio(update, ctx, url, inf):
             (_fa_qs if _lang == "fa" else _auto_qs).extend(
                 _fullaudio_transcript_queries(_txt))
         if not _fa_qs:
-            # Whisper متن فارسی usable نداد — موتور دوم.
+            # Whisper متن فارسی usable نداد (تست زنده: فقط «موسیقی») —
+            # موتور دوم و سوم: OpenRouter، بعد Gemini مستقیم.
+            _otxt = await _openrouter_transcribe(audio_path)
+            _fa_qs.extend(_fullaudio_transcript_queries(_otxt))
+        if not _fa_qs:
             _gtxt = await _gemini_transcribe(audio_path)
             _fa_qs.extend(_fullaudio_transcript_queries(_gtxt))
         # ترتیب: اولین تکه‌ی فارسی (+میم/کاورش) اول، بعد اسم
