@@ -4,12 +4,15 @@ Deliberately invisible: no links/buttons/menus anywhere in NOIR, shell is
 served only under an unguessable env-configured slug (SELFBOT_ROUTE_SLUG),
 assets are NOT under web/ (the public /static mount), and every failure
 mode that could reveal existence returns the same generic 404 shape as an
-unknown route. Unconfigured (any of SELF_BOT_TOKEN / SELFBOT_ROUTE_SLUG /
-SELFBOT_BRIDGE_SECRET unset) = feature fully off, all routes 404.
+unknown route. Unconfigured (SELFBOT_ROUTE_SLUG or SELFBOT_BRIDGE_SECRET
+unset) = feature fully off, all routes 404.
 
-Auth: mini-app initData is signed by the launching bot, so it is verified
-against SELF_BOT_TOKEN (not the NOIR token), then gated to Parham only
-(core.is_parham). Bridge (VM polling) uses a shared-secret header with a
+Auth: the VM signs a short-lived owner token with SELFBOT_BRIDGE_SECRET
+(X-Self-Auth header: base64url(json{uid,exp}).base64url(hmac-sha256));
+verified constant-time, expiry-checked, gated to Parham only
+(core.is_parham). Telegram initData verified against SELF_BOT_TOKEN also
+works when that env var happens to be set, but it is NOT required.
+Bridge (VM polling) uses a shared-secret header with a
 constant-time compare. Request bodies / initData / secrets are never
 logged; noir_api excludes these paths from the owner-mirror middleware.
 
@@ -18,6 +21,8 @@ on a migrated DB (rollback-safe).
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import json
 import os
@@ -162,12 +167,49 @@ def _settings(con) -> dict:
 
 
 # ------------------------------------------------------------------ auth
-def _owner_or_none(init_data: str | None):
-    """Returns (user, error_response). Invalid initData -> 401 (contract);
-    valid but not the owner, or feature unconfigured -> generic 404."""
+def _bridge_secret() -> str:
+    return os.getenv("SELFBOT_BRIDGE_SECRET", "").strip()
+
+
+def _b64url_decode(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def _owner_from_self_auth(token: str):
+    """VM-signed owner token. Returns (user, error_response): malformed /
+    bad signature / expired -> 401; valid signature, non-owner -> 404."""
+    secret = _bridge_secret()
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected = hmac.new(secret.encode(), payload_b64.encode(),
+                            hashlib.sha256).digest()
+        if not hmac.compare_digest(_b64url_decode(sig_b64), expected):
+            raise ValueError("bad signature")
+        payload = json.loads(_b64url_decode(payload_b64))
+        uid = int(payload.get("uid") or 0)
+        exp = int(payload.get("exp") or 0)
+    except Exception:
+        return None, JSONResponse({"detail": "unauthorized"}, status_code=401)
+    if exp <= int(time.time()):
+        return None, JSONResponse({"detail": "unauthorized"}, status_code=401)
+    if not core.is_parham(uid):
+        return None, _not_found()
+    return {"id": uid}, None
+
+
+def _owner_or_none(init_data: str | None, self_auth: str | None = None):
+    """Returns (user, error_response). Invalid credentials -> 401
+    (contract); valid but not the owner, or feature unconfigured
+    (no bridge secret) -> generic 404. SELF_BOT_TOKEN is optional:
+    initData is only checked when it is set and no self-auth token
+    was presented."""
+    if not _bridge_secret():
+        return None, _not_found()
+    if self_auth:
+        return _owner_from_self_auth(self_auth.strip())
     token = os.getenv("SELF_BOT_TOKEN", "").strip()
     if not token:
-        return None, _not_found()
+        return None, JSONResponse({"detail": "unauthorized"}, status_code=401)
     try:
         user = core.verify_init_data(init_data or "", token)
     except core.ApiError:
@@ -178,7 +220,7 @@ def _owner_or_none(init_data: str | None):
 
 
 def _bridge_ok(secret_header: str | None) -> bool:
-    secret = os.getenv("SELFBOT_BRIDGE_SECRET", "").strip()
+    secret = _bridge_secret()
     return bool(secret) and hmac.compare_digest(secret_header or "", secret)
 
 
@@ -196,7 +238,7 @@ def _bad(detail: str = "invalid") -> JSONResponse:
 
 # ------------------------------------------------------------------ shell
 def shell(slug: str):
-    if not _slug_ok(slug) or not SHELL_PATH.exists():
+    if not _slug_ok(slug) or not _bridge_secret() or not SHELL_PATH.exists():
         return _not_found()
     return FileResponse(SHELL_PATH, media_type="text/html", headers={
         "Cache-Control": "no-store",
@@ -206,10 +248,10 @@ def shell(slug: str):
 
 
 # ------------------------------------------------------------------ mini-app
-def state(slug: str, init_data: str | None):
+def state(slug: str, init_data: str | None, self_auth: str | None = None):
     if not _slug_ok(slug):
         return _not_found()
-    _user, err = _owner_or_none(init_data)
+    _user, err = _owner_or_none(init_data, self_auth)
     if err:
         return err
     now = int(time.time())
@@ -264,10 +306,10 @@ def _validate_patch(patch) -> str | None:
     return None
 
 
-async def post_settings(slug: str, request: Request, init_data: str | None):
+async def post_settings(slug: str, request: Request, init_data: str | None, self_auth: str | None = None):
     if not _slug_ok(slug):
         return _not_found()
-    _user, err = _owner_or_none(init_data)
+    _user, err = _owner_or_none(init_data, self_auth)
     if err:
         return err
     body = await _json_body(request)
@@ -290,10 +332,10 @@ async def post_settings(slug: str, request: Request, init_data: str | None):
     return {"ok": True, "version": version, "applied_version": applied}
 
 
-async def post_command(slug: str, request: Request, init_data: str | None):
+async def post_command(slug: str, request: Request, init_data: str | None, self_auth: str | None = None):
     if not _slug_ok(slug):
         return _not_found()
-    _user, err = _owner_or_none(init_data)
+    _user, err = _owner_or_none(init_data, self_auth)
     if err:
         return err
     body = await _json_body(request)
@@ -338,10 +380,10 @@ async def post_command(slug: str, request: Request, init_data: str | None):
     return {"ok": True, "id": cid, "status": "queued"}
 
 
-def chats(slug: str, init_data: str | None, q: str = "", limit: int = 30):
+def chats(slug: str, init_data: str | None, q: str = "", limit: int = 30, self_auth: str | None = None):
     if not _slug_ok(slug):
         return _not_found()
-    _user, err = _owner_or_none(init_data)
+    _user, err = _owner_or_none(init_data, self_auth)
     if err:
         return err
     limit = max(1, min(int(limit or 30), 100))
@@ -470,23 +512,27 @@ def register(app) -> None:
         return shell(slug)
 
     @app.get("/x/{slug}/api/self/state")
-    def _state(slug: str, x_telegram_init_data: str | None = Header(default=None)):
-        return state(slug, x_telegram_init_data)
+    def _state(slug: str, x_telegram_init_data: str | None = Header(default=None),
+               x_self_auth: str | None = Header(default=None)):
+        return state(slug, x_telegram_init_data, x_self_auth)
 
     @app.post("/x/{slug}/api/self/settings")
     async def _settings(slug: str, request: Request,
-                        x_telegram_init_data: str | None = Header(default=None)):
-        return await post_settings(slug, request, x_telegram_init_data)
+                        x_telegram_init_data: str | None = Header(default=None),
+                        x_self_auth: str | None = Header(default=None)):
+        return await post_settings(slug, request, x_telegram_init_data, x_self_auth)
 
     @app.post("/x/{slug}/api/self/command")
     async def _command(slug: str, request: Request,
-                       x_telegram_init_data: str | None = Header(default=None)):
-        return await post_command(slug, request, x_telegram_init_data)
+                       x_telegram_init_data: str | None = Header(default=None),
+                       x_self_auth: str | None = Header(default=None)):
+        return await post_command(slug, request, x_telegram_init_data, x_self_auth)
 
     @app.get("/x/{slug}/api/self/chats")
     def _chats(slug: str, q: str = "", limit: int = 30,
-               x_telegram_init_data: str | None = Header(default=None)):
-        return chats(slug, x_telegram_init_data, q, limit)
+               x_telegram_init_data: str | None = Header(default=None),
+               x_self_auth: str | None = Header(default=None)):
+        return chats(slug, x_telegram_init_data, q, limit, x_self_auth)
 
     @app.get("/api/self/bridge/poll")
     def _poll(since_version: int = 0, since_command: int = 0,

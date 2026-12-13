@@ -176,6 +176,44 @@ client.post(f"{BASE}/settings", headers=signed(PARHAM),
 client.get("/api/self/bridge/poll", headers=BRIDGE)
 assert emitted == [], emitted
 
+
+# --- VM-signed self-auth token (X-Self-Auth): primary auth, no bot token
+import base64 as _b64
+def self_token(uid, exp=None, secret=None):
+    payload = _b64.urlsafe_b64encode(json.dumps(
+        {"uid": uid, "exp": exp or int(time.time()) + 3600},
+        separators=(",", ":")).encode()).decode().rstrip("=")
+    sig = _b64.urlsafe_b64encode(hmac.new(
+        (secret or os.environ["SELFBOT_BRIDGE_SECRET"]).encode(),
+        payload.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    return {"x-self-auth": f"{payload}.{sig}"}
+
+assert client.get(f"{BASE}/state", headers=self_token(PARHAM)).status_code == 200
+assert client.get(f"{BASE}/state",
+                  headers=self_token(PARHAM, exp=int(time.time()) - 10)).status_code == 401
+assert client.get(f"{BASE}/state", headers=self_token(NIMA)).status_code == 404
+assert client.get(f"{BASE}/state",
+                  headers=self_token(PARHAM, secret="wrong-secret")).status_code == 401
+tampered = self_token(PARHAM); tampered["x-self-auth"] += "x"
+assert client.get(f"{BASE}/state", headers=tampered).status_code == 401
+assert client.get(f"{BASE}/state", headers={"x-self-auth": "garbage"}).status_code == 401
+# SELF_BOT_TOKEN not required: token auth works without it, initData 401s
+_saved_tok = os.environ.pop("SELF_BOT_TOKEN")
+try:
+    assert client.get(f"{BASE}/state", headers=self_token(PARHAM)).status_code == 200
+    assert client.get(f"{BASE}/state").status_code == 401
+    assert client.get(f"/x/{SLUG}/").status_code == 200
+finally:
+    os.environ["SELF_BOT_TOKEN"] = _saved_tok
+# missing bridge secret -> invisible 404 even with a valid token + shell
+_saved_sec = os.environ.pop("SELFBOT_BRIDGE_SECRET")
+try:
+    for resp in (client.get(f"/x/{SLUG}/"),
+                 client.get(f"{BASE}/state", headers=self_token(PARHAM, secret=_saved_sec))):
+        assert resp.status_code == 404 and resp.json() == unknown.json(), resp.text
+finally:
+    os.environ["SELFBOT_BRIDGE_SECRET"] = _saved_sec
+
 # --- unconfigured feature: everything generic-404 (env removed at runtime)
 owner_hdr = signed(PARHAM)
 saved = {k: os.environ.pop(k) for k in

@@ -319,6 +319,9 @@ function hashInitData(){try{return new URLSearchParams(location.hash.replace(/^#
 function storedInitData(){try{const p=JSON.parse(sessionStorage.getItem('initParams')||'null');
  return(p&&p.tgWebAppData)||''}catch(e){return''}}
 let initData=(tg&&tg.initData)||hashInitData()||storedInitData()||'';
+/* VM-signed owner token (?t=... from the panel button URL) */
+let selfAuth='';try{selfAuth=new URLSearchParams(location.search).get('t')||sessionStorage.getItem('selfAuth')||'';
+ if(selfAuth)sessionStorage.setItem('selfAuth',selfAuth)}catch(e){}
 if(tg){try{tg.ready();tg.expand()}catch(e){}}
 function haptic(){try{tg&&tg.HapticFeedback&&tg.HapticFeedback.selectionChanged()}catch(e){}}
 
@@ -340,7 +343,7 @@ let S={settings:{...DEFAULTS},profile:null,subscription:null,version:0,applied_v
 let lang='fa',cat='همه',query='';
 
 async function api(path,method='GET',body){
- const r=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData},
+ const r=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData,'X-Self-Auth':selfAuth},
   body:body?JSON.stringify(body):undefined});
  let j={};try{j=await r.json()}catch(e){}
  if(!r.ok)throw Object.assign(new Error(j.detail||('HTTP '+r.status)),{status:r.status});
