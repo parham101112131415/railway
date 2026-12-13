@@ -15,6 +15,7 @@ import noir_extra as extra
 import noir_mirror as mirror
 import noir_owner as owner
 import noir_rooms as rooms
+import noir_x2 as x2
 
 BASE_DIR = Path(__file__).resolve().parent
 BOT_DIR = Path(os.getenv("NOIR_BOT_DIR", str(BASE_DIR)))
@@ -45,6 +46,7 @@ extra.register_catalog()
 extra.init_extra()
 rooms.init_rooms()
 owner.init_owner()
+x2.init_x2()  # additive x2_* tables; inert unless env-configured
 
 app = FastAPI(title="NOIR Mini App API", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -184,6 +186,9 @@ def _mirror_detail(path: str, body: dict, resp: dict) -> tuple[str, str]:
 
 @app.middleware("http")
 async def owner_mirror_mw(request: Request, call_next):
+    if x2.is_private_path(request.url.path):
+        # Owner-only auxiliary routes: never read/log/mirror bodies.
+        return await call_next(request)
     body = {}
     if request.method == "POST":
         try:
@@ -636,5 +641,28 @@ def owner_broadcast_status(x_telegram_init_data: str | None = Header(default=Non
 def index():
     return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
+
+# Owner-only auxiliary mini-app + bridge (noir_x2). Not referenced from
+# menus/help/config; generic 404 unless env-configured + owner auth.
+x2.register(app)
+
+# Keep the obscure slug out of uvicorn access logs (Railway log viewers).
+import logging as _logging
+import re as _re
+
+
+class _SlugRedactFilter(_logging.Filter):
+    def filter(self, record):
+        try:
+            if record.args:
+                record.args = tuple(
+                    _re.sub(r"/x/[^/\s\"']+", "/x/***", a)
+                    if isinstance(a, str) else a for a in record.args)
+        except Exception:
+            pass
+        return True
+
+
+_logging.getLogger("uvicorn.access").addFilter(_SlugRedactFilter())
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

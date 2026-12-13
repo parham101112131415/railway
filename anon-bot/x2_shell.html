@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#070203">
+<meta name="robots" content="noindex,nofollow">
+<title>بالون سلف | مدیریت اکانت</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+ --bg:#070203;--card:rgba(255,45,65,.055);--card2:rgba(255,255,255,.045);
+ --line:rgba(255,70,85,.16);--line2:rgba(255,255,255,.08);
+ --tx:#f7ecec;--mut:#b99a9d;--mut2:#8a6f72;
+ --red:#ff2138;--red2:#c4001d;--red3:#6e0010;--grad:linear-gradient(135deg,#ff2b45,#c4001d 55%,#7a0013);
+ --green:#2ee06f;--orange:#ff9f2e;--radius:20px;
+}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--tx);
+ font-family:Vazirmatn,"Segoe UI",Tahoma,system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif}
+body{background:
+ radial-gradient(120% 55% at 85% -5%,rgba(196,0,29,.34),transparent 60%),
+ radial-gradient(100% 45% at 5% 0%,rgba(110,0,16,.38),transparent 55%),
+ linear-gradient(180deg,#12040a 0%,#070203 42%,#050102 100%);
+ min-height:100dvh}
+#app{max-width:520px;margin:0 auto;padding:14px 14px 108px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input{font:inherit;color:var(--tx)}
+.brand{display:flex;align-items:center;justify-content:center;gap:9px;padding:6px 0 14px;font-weight:800;font-size:19px}
+.brand .logo{width:34px;height:34px;border-radius:11px;background:var(--grad);display:grid;place-items:center;
+ box-shadow:0 6px 22px rgba(255,33,56,.45);font-size:17px;color:#fff}
+.demo{display:none;text-align:center;font-size:12px;color:#ffb3ba;background:rgba(255,33,56,.12);
+ border:1px solid var(--line);border-radius:12px;padding:7px 10px;margin-bottom:12px}
+.demo.show{display:block}
+.view{display:none}.view.on{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+ padding:16px;margin-bottom:14px;backdrop-filter:blur(10px)}
+h2.sec{display:flex;align-items:center;gap:9px;font-size:17px;margin:2px 2px 14px;font-weight:800}
+h2.sec .ic,.rowic{width:32px;height:32px;border-radius:10px;background:var(--grad);display:grid;place-items:center;flex:0 0 auto;color:#fff}
+h2.sec .ic svg,.rowic svg{width:18px;height:18px}
+h3.head{display:flex;align-items:center;gap:8px;font-size:17px;margin:20px 2px 12px;font-weight:800}
+.mut{color:var(--mut)} .small{font-size:12.5px}
+/* profile / status */
+.profile{display:flex;align-items:center;gap:12px}
+.avatar{width:56px;height:56px;border-radius:50%;background:var(--grad);display:grid;place-items:center;
+ font-size:23px;font-weight:800;color:#fff;position:relative;flex:0 0 auto}
+.avatar .dot{position:absolute;bottom:2px;inset-inline-start:2px;width:14px;height:14px;border-radius:50%;
+ background:var(--green);border:3px solid #16050a}
+.profile .grow{flex:1;min-width:0}
+.profile .hi{font-size:17px;font-weight:800}
+.iconbtn{width:40px;height:40px;border-radius:13px;background:var(--card2);border:1px solid var(--line2);
+ display:grid;place-items:center;color:var(--mut);flex:0 0 auto}
+.iconbtn svg{width:19px;height:19px}
+.status{display:flex;align-items:center;gap:12px}
+.status .grow{flex:1}
+.status .t{font-size:16.5px;font-weight:800}
+.pending{display:none;font-size:11.5px;color:#ffb3ba;margin-top:3px}
+.pending.show{display:block}
+.btnrow{display:flex;gap:10px;margin-top:14px}
+.btn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:12px 8px;border-radius:15px;
+ background:var(--card2);border:1px solid var(--line2);font-weight:700;font-size:14.5px}
+.btn svg{width:18px;height:18px}
+.btn.grad{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 8px 24px rgba(255,33,56,.35)}
+.btn:active{transform:scale(.98)}
+.half{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.half .card{margin-bottom:14px;text-align:center}
+.ring{width:104px;height:104px;margin:2px auto 8px;border-radius:50%;display:grid;place-items:center;
+ background:conic-gradient(var(--red) 0 72%,rgba(255,255,255,.09) 72% 100%)}
+.ring .in{width:86px;height:86px;border-radius:50%;background:#14040a;display:grid;place-items:center;align-content:center}
+.ring b{font-size:27px;line-height:1}
+.bigtime{font-size:40px;font-weight:800;letter-spacing:1px;line-height:1.15;
+ background:linear-gradient(90deg,#ff5b6e,#ff2138,#a30018);-webkit-background-clip:text;background-clip:text;color:transparent}
+.pillname{display:inline-block;background:rgba(255,33,56,.14);border:1px solid var(--line);border-radius:999px;
+ padding:4px 13px;font-size:13px;margin:6px 0}
+/* quick toggles */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.qt{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;position:relative;text-align:right;width:100%}
+.qt .sdot{position:absolute;top:13px;inset-inline-end:13px;width:9px;height:9px;border-radius:50%;background:#5c464a}
+.qt.on .sdot{background:var(--green);box-shadow:0 0 9px var(--green)}
+.qt .rowic{margin-bottom:10px}
+.qt b{display:block;font-size:15px}
+.qt span{font-size:12.5px;color:var(--mut)}
+.qt.on{border-color:rgba(255,33,56,.55)}
+/* toggle switch — glass pill; ON knob LEFT, OFF knob RIGHT (per spec) */
+.sw{position:relative;width:52px;height:30px;border-radius:999px;flex:0 0 auto;direction:ltr;
+ background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.16);
+ box-shadow:inset 0 2px 6px rgba(0,0,0,.5);transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;
+ background:linear-gradient(180deg,#fff,#d9d9d9);box-shadow:0 2px 7px rgba(0,0,0,.55);transition:transform .2s}
+.sw.on{background:var(--grad);border-color:rgba(255,90,105,.6);box-shadow:0 0 14px rgba(255,33,56,.45),inset 0 1px 3px rgba(255,255,255,.35)}
+.sw.on::after{transform:translateX(-22px)}
+.sw.busy{opacity:.55}
+.sw.big{width:60px;height:34px}.sw.big::after{width:26px;height:26px}.sw.big.on::after{transform:translateX(-26px)}
+/* settings rows */
+.srow{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--line2)}
+.srow:first-of-type{border-top:0}
+.srow .grow{flex:1;min-width:0}
+.srow .lab{font-weight:700;font-size:15px}
+.srow .sub{font-size:12.5px;color:var(--mut);margin-top:2px;line-height:1.7}
+.srow .pend{font-size:11px;color:#ffb3ba;display:none}
+.srow .pend.show{display:block}
+.info{font-size:12.5px;color:var(--mut);line-height:1.9;border-top:1px solid var(--line2);padding-top:11px;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 8px}
+.chip{padding:8px 15px;border-radius:999px;background:var(--card2);border:1px solid var(--line2);font-size:13.5px;font-weight:600}
+.chip.sel{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 5px 16px rgba(255,33,56,.35)}
+.seg{display:flex;background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;padding:9px 4px;border-radius:10px;font-weight:700;font-size:14px;color:var(--mut)}
+.seg button.sel{background:var(--grad);color:#fff}
+.fontpick{display:flex;gap:10px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}
+.fontpick::-webkit-scrollbar{display:none}
+.fontcard{flex:0 0 auto;min-width:96px;text-align:center;padding:13px 10px;border-radius:16px;
+ background:var(--card2);border:1px solid var(--line2)}
+.fontcard.sel{border-color:var(--red);background:rgba(255,33,56,.13)}
+.fontcard b{display:block;font-size:14px;margin-bottom:5px}
+.fontcard span{color:var(--mut);font-size:15px}
+.preview{background:rgba(0,0,0,.35);border:1px dashed var(--line);border-radius:14px;padding:13px;text-align:center;font-size:16px;margin:6px 0}
+.locked{border-color:rgba(255,159,46,.4)}
+.locked .ic{background:linear-gradient(135deg,#ff9f2e,#c25e00)!important}
+.locked p{margin:0;line-height:2;font-size:14px}
+/* commands */
+.search{display:flex;align-items:center;gap:9px;background:var(--card);border:1px solid var(--line);
+ border-radius:16px;padding:0 14px;margin-bottom:12px}
+.search svg{width:19px;height:19px;color:var(--mut);flex:0 0 auto}
+.search input{flex:1;background:none;border:0;outline:0;padding:14px 0;font-size:15px}
+.search input::placeholder{color:var(--mut2)}
+.cats{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cats .chip{flex:0 0 auto;display:flex;align-items:center;gap:6px}
+.cats .chip svg{width:15px;height:15px}
+.count{font-size:13px;color:var(--mut);margin:0 2px 12px}
+.cmd{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin-bottom:11px;
+ display:flex;align-items:center;gap:12px;width:100%;text-align:right}
+.cmd .grow{flex:1;min-width:0}
+.cmd .pill{display:inline-block;background:rgba(255,33,56,.13);border:1px solid var(--line);border-radius:999px;
+ padding:5px 14px;font-size:14.5px;margin-bottom:7px}
+.cmd .pill b{font-weight:800}
+.cmd .pill .args{color:var(--mut);font-weight:400}
+.cmd .desc{font-size:13.5px;color:var(--mut);line-height:1.8}
+.cmd.danger{border-color:rgba(255,33,56,.6)}
+.cmd .copy{color:var(--mut2);flex:0 0 auto}.cmd .copy svg{width:19px;height:19px}
+.cmd .acts{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+.cmd .badge{font-size:11.5px;font-weight:700;color:#ffb3ba;background:rgba(255,33,56,.1);border:1px solid var(--line);border-radius:999px;padding:5px 10px;white-space:nowrap}
+.cmd .confirm{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800}
+.cmd .confirm button{border-radius:10px;padding:8px 12px;font-size:13px;font-weight:800}
+.cmd .confirm .yes{background:var(--grad);color:#fff}
+.cmd .confirm .no{background:var(--card2);border:1px solid var(--line2);color:var(--mut)}
+.cmd .run{flex:0 0 auto;background:var(--grad);color:#fff;border-radius:12px;padding:9px 13px;
+ font-size:13px;font-weight:800;box-shadow:0 5px 16px rgba(255,33,56,.35)}
+.cmd.blank{opacity:.45;min-height:64px}
+.empty{text-align:center;color:var(--mut);padding:34px 0}
+/* more */
+.ref .field{display:flex;gap:9px;margin:13px 0}
+.ref .field input{flex:1;background:rgba(0,0,0,.35);border:1px solid var(--line2);border-radius:13px;
+ padding:11px 13px;font-size:13px;direction:ltr;text-align:left;min-width:0}
+.ref .field button{background:var(--grad);color:#fff;border-radius:13px;padding:0 18px;font-weight:800}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:13px}
+.stat{background:var(--card2);border:1px solid var(--line2);border-radius:15px;padding:12px;text-align:center}
+.stat b{display:block;font-size:18px}.stat span{font-size:12px;color:var(--mut)}
+.menurow{display:flex;align-items:center;gap:12px;width:100%;text-align:right;padding:14px 0;border-top:1px solid var(--line2)}
+.menurow:first-of-type{border-top:0}
+.menurow .grow{flex:1;font-weight:700;font-size:15px}
+.menurow .chev{color:var(--mut2);font-size:19px}
+.menurow.red .grow{color:#ff5566}
+.footer{text-align:center;color:var(--mut2);font-size:12px;padding:6px 0 2px}
+/* bottom nav */
+nav{position:fixed;bottom:calc(12px + env(safe-area-inset-bottom));inset-inline:14px;max-width:492px;margin:0 auto;
+ display:flex;background:rgba(20,4,9,.86);border:1px solid var(--line);border-radius:24px;padding:7px;
+ backdrop-filter:blur(16px);box-shadow:0 14px 40px rgba(0,0,0,.6);z-index:9}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;
+ border-radius:17px;color:var(--mut);font-size:12px;font-weight:700}
+nav button svg{width:21px;height:21px}
+nav button.sel{background:var(--grad);color:#fff;box-shadow:0 7px 20px rgba(255,33,56,.4)}
+#toast{position:fixed;bottom:104px;inset-inline:0;margin:0 auto;width:max-content;max-width:88vw;z-index:20;
+ background:#1d050b;border:1px solid var(--line);color:var(--tx);border-radius:14px;padding:11px 18px;
+ font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;text-align:center}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="app">
+ <div class="brand"><span class="logo">✦</span>بالون سلف</div>
+ <div class="demo" id="demoBanner">حالت نمایشی — اتصال به ربات برقرار نیست؛ تغییرها ذخیره نمی‌شوند</div>
+
+ <!-- خانه -->
+ <section class="view" id="view-home">
+  <div class="card profile">
+   <div class="avatar"><span id="avatarLetter">✦</span><span class="dot" id="onlineDot"></span></div>
+   <div class="grow"><div class="hi" id="hiName">سلام</div>
+    <div class="mut small" id="profileSub">—</div></div>
+   <button class="iconbtn" id="refreshBtn" aria-label="به‌روزرسانی"></button>
+  </div>
+  <div class="card">
+   <div class="status">
+    <span class="rowic" data-ic="wifi"></span>
+    <div class="grow"><div class="t" id="statusTitle">سلف خاموش است</div>
+     <div class="mut small" id="statusSub">کلید اصلی خاموش است؛ فقط دستور «سلف روشن» جواب می‌دهد</div>
+     <div class="pending" id="pendingLine">در حال اعمال روی اکانت…</div></div>
+    <button class="sw big" id="masterSwitch" aria-label="سلف فعال"></button>
+   </div>
+   <div class="btnrow">
+    <button class="btn" id="restartBtn"></button>
+    <button class="btn" id="gotoCommandsBtn"></button>
+    <button class="btn" id="assistantBtn"></button>
+   </div>
+  </div>
+  <div class="half">
+   <div class="card">
+    <div class="ring"><div class="in"><b id="ringNum">۲۳</b><span class="small mut">ساعت مانده</span></div></div>
+    <b id="ringLabel">تست رایگان</b>
+    <div class="mut small" id="ringUntil">تا —</div>
+   </div>
+   <div class="card">
+    <div class="mut small">ساعت پروفایل شما</div>
+    <div class="bigtime" id="bigTime">--:--</div>
+    <div><span class="pillname" id="namePill">✦ —</span></div>
+    <div class="mut small" id="clockNameState">ساعت اسم خاموش است</div>
+   </div>
+  </div>
+  <div class="btnrow" style="margin:0 0 4px">
+   <button class="btn grad" id="extendBtn"></button>
+   <button class="btn" id="codeBtn"></button>
+  </div>
+  <h3 class="head"><span data-ic="bolt"></span>کلیدهای سریع</h3>
+  <div class="grid2" id="quickGrid"></div>
+ </section>
+
+ <!-- تنظیمات -->
+ <section class="view" id="view-settings">
+  <h2 class="sec"><span class="ic" data-ic="sliders"></span>تنظیمات سلف</h2>
+  <div id="settingsRoot"></div>
+ </section>
+
+ <!-- دستورات -->
+ <section class="view" id="view-commands">
+  <h2 class="sec"><span class="ic" data-ic="terminal"></span>دستورات سلف</h2>
+  <div class="seg" id="langSeg" style="margin-bottom:12px">
+   <button data-lang="fa" class="sel">فارسی</button>
+   <button data-lang="en">English</button>
+  </div>
+  <div class="card" style="padding:13px 16px;margin-bottom:12px"><div class="info" style="border:0;padding:0;margin:0">دستورهای عمومی داخل همین ربات اجرا می‌شوند. دستورهای مخصوص یک چت (سکوت، قفل گروه، حالت متن اینجا، متن و فونت و…) را در همان پیوی یا گروه بزنید؛ روی کارت بزنید تا دستورش کپی شود. «پنل» در هر دو جا کار می‌کند.</div></div>
+  <label class="search"><span data-ic="search"></span>
+   <input id="cmdSearch" type="search" placeholder="جستجو: ساعت، ضد حذف، clock…"></label>
+  <div class="cats" id="catChips"></div>
+  <div class="count" id="cmdCount"></div>
+  <div id="cmdList"></div>
+ </section>
+
+ <!-- بیشتر -->
+ <section class="view" id="view-more">
+  <div class="card ref">
+   <div class="status"><span class="rowic" data-ic="gift"></span>
+    <div class="grow"><div class="t">دعوت از دوستان</div>
+     <div class="mut small">۱۵٪ از اولین خرید هر دوست، به کیف پول شما</div></div></div>
+   <div class="field"><input id="refLink" readonly value="" placeholder="—">
+    <button id="refCopy">کپی</button></div>
+   <div class="stats">
+    <div class="stat"><b id="refCount">۰</b><span>دعوت‌شده</span></div>
+    <div class="stat"><b id="refGift">۰ تومان</b><span>هدیه‌ی شما</span></div>
+   </div>
+   <button class="btn grad" id="refShare" style="width:100%"></button>
+  </div>
+  <div class="card" id="moreMenu"></div>
+  <div class="footer">بالون سلف · نسخه‌ی 13576e5</div>
+ </section>
+</div>
+
+<nav id="tabbar"></nav>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* ============ icons (inline SVG, stroke) ============ */
+const P={
+ home:'M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10',
+ sliders:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6',
+ terminal:'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
+ grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+ wifi:'M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01',
+ refresh:'M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5',
+ robot:'M5 9h14v10H5zM12 9V5M8 5h8M9 14h.01M15 14h.01M9.5 17h5M3 13v3M21 13v3',
+ crown:'M3 18h18M4 18 3 8l6 4 3-7 3 7 6-4-1 10z',
+ ticket:'M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4zM14 6v2M14 11v2M14 16v2',
+ bolt:'M13 2 4 14h6l-1 8 9-12h-6z',
+ clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2',
+ moon:'M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z',
+ shield:'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z',
+ pencil:'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+ lock:'M6 11h12v10H6zM9 11V8a3 3 0 0 1 6 0v3M12 15v3',
+ reply:'M9 8 4 12l5 4M4 12h9a7 7 0 0 1 7 7v1',
+ at:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 12v2a3 3 0 0 0 6 0v-2a9 9 0 1 0-3.5 7',
+ power:'M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0',
+ text:'M5 6V4h14v2M12 4v16M9 20h6',
+ sparkle:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.9 2.6L22.5 18.5l-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z',
+ chart:'M4 20V10M10 20V4M16 20v-8M22 20H2',
+ warn:'M12 4 2.5 20h19zM12 10v5M12 18h.01',
+ search:'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M20 20l-3.8-3.8',
+ copy:'M9 9h11v11H9zM5 15H4V4h11v1',
+ gift:'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7a3 3 0 1 1 3-3c0 2-3 3-3 3M12 7a3 3 0 1 0-3-3c0 2 3 3 3 3',
+ cart:'M3 4h2l2.5 12h11L21 8H6M9 20h.01M17 20h.01',
+ headset:'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z',
+ key:'M14 4a6 6 0 1 0 4.5 10L21 11.5V8h-3.5L16 9.5A6 6 0 0 0 14 4M7.5 12.5h.01',
+ exit:'M15 4h4v16h-4M11 8l-4 4 4 4M7 12h11',
+ share:'M12 3v12M8 6l4-4 4 4M5 13v7h14v-7',
+ info:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 11v5M12 8h.01',
+ play:'M7 4l13 8-13 8z',
+ chat:'M4 5h16v11H9l-5 4z'
+};
+const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]||P.info}"/></svg>`;
+document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=ic(e.dataset.ic));
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const faNum=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');
+ clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600)}
+
+/* ============ Telegram initData (pattern: anon-bot-run/web/js/core.js) ============ */
+const tg=window.Telegram&&window.Telegram.WebApp;
+function hashInitData(){try{return new URLSearchParams(location.hash.replace(/^#/,'')).get('tgWebAppData')||''}catch(e){return''}}
+function storedInitData(){try{const p=JSON.parse(sessionStorage.getItem('initParams')||'null');
+ return(p&&p.tgWebAppData)||''}catch(e){return''}}
+let initData=(tg&&tg.initData)||hashInitData()||storedInitData()||'';
+if(tg){try{tg.ready();tg.expand()}catch(e){}}
+function haptic(){try{tg&&tg.HapticFeedback&&tg.HapticFeedback.selectionChanged()}catch(e){}}
+
+/* ============ state + settings schema (defaults = settings-spec.md) ============ */
+const PRICE_SOURCES=['نوبیتکس','اکسیر','tgju','priceto.day','کوین‌گکو','کوکوین','OKX','کوین‌بیس','بایننس'];
+const DEFAULTS={
+ master:false, /* deploy requirement: master switch OFF (screenshot shows ON) */
+ clock_name:false,clock_bio:false,clock_font:'ساده',clock_interval_min:1,
+ bio_template:'📅 {date} | ⏰ {time}',
+ resend_instead_edit:true,english_digits:false,text_mode:'عادی',
+ anti_delete:false,anti_delete_media:false,anti_edit:false,
+ secretary:false,secretary_absence_only:false,secretary_smart:false,auto_reply:false,
+ poker:false,mention_seen:false,signature:false,auto_leave_group:false,
+ pv_lock:false,mention_report:false,anti_profanity:false,
+ price_sources:[...PRICE_SOURCES],dangerous_unlocked:false
+};
+let S={settings:{...DEFAULTS},profile:null,subscription:null,version:0,applied_version:0,
+ online:false,demo:true};
+let lang='fa',cat='همه',query='';
+
+async function api(path,method='GET',body){
+ const r=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData},
+  body:body?JSON.stringify(body):undefined});
+ let j={};try{j=await r.json()}catch(e){}
+ if(!r.ok)throw Object.assign(new Error(j.detail||('HTTP '+r.status)),{status:r.status});
+ return j;
+}
+async function loadState(){
+ try{
+  const j=await api('./api/self/state');
+  S.settings={...DEFAULTS,...(j.settings||{})};
+  S.profile=j.profile||null;S.subscription=j.subscription||null;
+  S.version=j.version||0;S.applied_version=j.applied_version||0;
+  S.online=!!j.online;S.demo=false;
+ }catch(e){S.demo=true}
+ $('#demoBanner').classList.toggle('show',S.demo);
+ renderAll();
+}
+async function saveSetting(key,value,rowEl){
+ const prev=S.settings[key];S.settings[key]=value;renderDynamic();
+ const pend=rowEl&&rowEl.querySelector('.pend');
+ if(pend){pend.textContent='در حال ذخیره…';pend.classList.add('show')}
+ try{
+  const j=await api('./api/self/settings','POST',{patch:{[key]:value}});
+  S.version=j.version??S.version;S.applied_version=j.applied_version??S.applied_version;
+  if(pend)pend.textContent='ذخیره شد ✓';
+  toast('ذخیره شد');renderDynamic();
+ }catch(e){
+  if(S.demo){if(pend)pend.textContent='نمایشی — ذخیره نشد';toast('حالت نمایشی — ذخیره نشد')}
+  else{S.settings[key]=prev;if(pend)pend.textContent='خطا در ذخیره';toast('خطا در ذخیره: '+e.message);renderDynamic()}
+ }
+ setTimeout(()=>pend&&pend.classList.remove('show'),2200);
+}
+async function runCommand(cmd,confirm=false){
+ /* «اجرا در ربات»: queue a bot/both-surface command for execution inside
+    @Chat_Checker_Robot chat (final surface design 2026-12-13 20:01).
+    in_chat commands are never queued: they are typed in that DM/group.
+    Dangerous commands are sent only after inline confirm, with confirm:true. */
+ const payload={type:'run_command',command:cmd.name_fa,args:'',
+  ...(confirm?{confirm:true}:{})};
+ try{
+  await api('./api/self/command','POST',payload);
+  toast('«'+cmd.name_fa+'» در ربات اجرا می‌شود');
+ }catch(e){toast(S.demo?'حالت نمایشی — اجرا نشد':'خطا: '+e.message)}
+ haptic();
+}
+
+/* ============ tabs ============ */
+const TABS=[['home','خانه','home'],['settings','تنظیمات','sliders'],['commands','دستورات','terminal'],['more','بیشتر','grid']];
+$('#tabbar').innerHTML=TABS.map(([id,lab,i])=>`<button data-tab="${id}">${ic(i)}${lab}</button>`).join('');
+function showTab(id){
+ $$('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+id));
+ $$('#tabbar button').forEach(b=>b.classList.toggle('sel',b.dataset.tab===id));
+ window.scrollTo(0,0);
+}
+$$('#tabbar button').forEach(b=>b.onclick=()=>{showTab(b.dataset.tab);haptic()});
+
+/* ============ خانه ============ */
+$('#refreshBtn').innerHTML=ic('refresh');
+$('#restartBtn').innerHTML=ic('refresh')+'ری‌استارت';
+$('#gotoCommandsBtn').innerHTML=ic('terminal')+'دستورات';
+$('#assistantBtn').innerHTML=ic('robot')+'دستیار';
+$('#extendBtn').innerHTML=ic('crown')+'تمدید';
+$('#codeBtn').innerHTML=ic('ticket')+'کد فعال‌سازی';
+$('#refreshBtn').onclick=()=>{loadState();toast('به‌روز شد')};
+$('#gotoCommandsBtn').onclick=()=>showTab('commands');
+$('#restartBtn').onclick=async()=>{try{await api('./api/self/command','POST',{type:'restart'});
+ toast('ری‌استارت در صف قرار گرفت')}catch(e){toast(S.demo?'حالت نمایشی — اجرا نشد':'خطا: '+e.message)}};
+$('#assistantBtn').onclick=async()=>{try{await api('./api/self/command','POST',{type:'assistant_open'});
+ toast('دستیار در ربات باز می‌شود')}catch(e){toast(S.demo?'حالت نمایشی — دستیار در ربات باز می‌شود':'خطا: '+e.message)}};
+$('#extendBtn').onclick=()=>toast('تمدید از داخل ربات انجام می‌شود');
+$('#codeBtn').onclick=()=>toast('کد فعال‌سازی را در ربات وارد کنید');
+$('#masterSwitch').onclick=e=>saveSetting('master',!S.settings.master,e.currentTarget.closest('.card'));
+
+const QUICK=[
+ ['clock_name','ساعت روی اسم','clock'],['clock_bio','ساعت در بیو','moon'],
+ ['anti_delete','ضد حذف','shield'],['anti_edit','ضد ویرایش','pencil'],
+ ['secretary','منشی','robot'],['pv_lock','قفل پیوی','lock'],
+ ['auto_reply','پاسخ خودکار','reply'],['mention_report','گزارش منشن','at']];
+$('#quickGrid').innerHTML=QUICK.map(([k,lab,i])=>
+ `<button class="qt" data-q="${k}"><span class="sdot"></span><span class="rowic">${ic(i)}</span>
+  <b>${lab}</b><span class="qstate">خاموش</span></button>`).join('');
+$$('#quickGrid .qt').forEach(b=>b.onclick=()=>saveSetting(b.dataset.q,!S.settings[b.dataset.q],b));
+
+function tickClock(){
+ const d=new Date(),hh=String(d.getHours()).padStart(2,'0'),mm=String(d.getMinutes()).padStart(2,'0');
+ $('#bigTime').textContent=hh+':'+mm;
+ const name=(S.profile&&S.profile.name)||'';
+ $('#namePill').textContent='✦ '+(name?name+' ':'')+hh+':'+mm;
+}
+setInterval(tickClock,15000);
+
+/* ============ تنظیمات (schema = settings-spec.md, exact labels) ============ */
+const T=(key,label,sub)=>({t:'toggle',key,label,sub});
+const SECTIONS=[
+ {title:'وضعیت سلف',icon:'power',rows:[
+  T('master','سلف فعال','خاموش ⇐ فقط دستور «سلف روشن» جواب می‌دهد')]},
+ {title:'ساعت و پروفایل',icon:'clock',rows:[
+  T('clock_name','ساعت روی اسم','ساعت زنده کنار اسم شما'),
+  T('clock_bio','ساعت در بیو','ساعت و تاریخ در بیوی شما'),
+  {t:'fontpick',key:'clock_font',label:'فونت ساعت'},
+  {t:'segmented',key:'clock_interval_min',label:'به‌روزرسانی ساعت هر چند دقیقه',
+   options:[1,2,5,10,15],note:'۵ و ۱۰ کم‌خطرترند'},
+  {t:'readonly',label:'قالب بیو',value:()=>S.settings.bio_template,
+   sub:'تغییرش با دستور «ساعت بیو متن …»'}]},
+ {title:'متن پیام‌های شما',icon:'text',rows:[
+  T('resend_instead_edit','پیام تازه به‌جای ویرایش',
+   'فونت، ترجمه و امضا با پیام تازه و همان ریپلای، بی «ویرایش‌شده»؛ خاموش: همان پیام ویرایش می‌شود'),
+  T('english_digits','اعداد انگلیسی (123)',
+   'عددهای جواب سلف، منشی و تاریخ بیو انگلیسی؛ خاموش: فارسی (۱۲۳)'),
+  {t:'chips',key:'text_mode',label:'حالت متن',
+   options:['عادی','بولد','ایتالیک','زیرخط','خط‌خورده','کد','اسپویلر','نقل‌قول','هشتگ','منشن']},
+  {t:'preview'}]},
+ {title:'ضد حذف و ذخیره',icon:'shield',rows:[
+  T('anti_delete','ضد حذف','پیام پاک‌شده‌ی دیگران برایتان می‌ماند'),
+  T('anti_delete_media','ضد حذف رسانه','عکس و فایل پیام‌های پاک‌شده هم'),
+  T('anti_edit','ضد ویرایش','متن قبل از ویرایش دیگران')]},
+ {title:'منشی و پاسخ خودکار',icon:'robot',rows:[
+  T('secretary','منشی','وقتی نیستید به پیوی‌ها جواب می‌دهد'),
+  T('secretary_absence_only','منشی فقط در غیبت','فقط وقتی مدتی آنلاین نبوده‌اید'),
+  T('secretary_smart','منشی هوشمند','فقط به کسی که اولین بار پیام می‌دهد، یک بار'),
+  T('auto_reply','پاسخ خودکار','جواب آماده برای کلمه‌هایی که تعریف کرده‌اید'),
+  {t:'info',text:'متن منشی: پیش‌فرض · پاسخ خودکار: ۰ مورد. تغییر: «منشی متن …» و «پاسخ افزودن کلمه | جواب» 💬'}]},
+ {title:'حالت‌های خودکار',icon:'sparkle',rows:[
+  T('poker','😐 پوکر','به هر 😐 در هر چتی 😐 جواب می‌دهد'),
+  T('mention_seen','سین منشن','منشن و ریپلای به شما خودکار خوانده می‌شود'),
+  T('signature','امضا','یک امضا زیر پیام‌های متنی شما'),
+  T('auto_leave_group','ترک خودکار گروه','اگر غریبه‌ها به گروهی اضافه‌تان کنند بیرون می‌آید')]},
+ {title:'حریم و امنیت',icon:'lock',rows:[
+  T('pv_lock','قفل پیوی','غریبه‌ها بعد از چند هشدار بلاک می‌شوند'),
+  T('mention_report','گزارش منشن','هر جا منشن شدید خبردار می‌شوید'),
+  T('anti_profanity','ضد فحش','اگر کسی در پیوی فحش بدهد، پیامش پاک و بعد از چند بار بلاک می‌شود'),
+  {t:'info',text:'سکوت‌شده‌ها: ۰ نفر. «قفل پیوی هشدار ۳» · «سکوت» (ریپلای روی پیام آن نفر) ⓘ'}]},
+ {title:'منبع قیمت (ارز و طلا)',icon:'chart',rows:[
+  {t:'multichips',key:'price_sources',options:PRICE_SOURCES,allLabel:'همه‌ی منبع‌ها'},
+  {t:'info',text:'قیمت‌ها («تتر»، «۶ تون»، …) از منبع‌های روشن می‌آید؛ اولین آن‌ها قیمت اصلی است. ⓘ'}]},
+ {title:'قابلیت‌های پرخطر',icon:'warn',locked:true,rows:[]}
+];
+const FONT_CARDS=[['ساده','19:20'],['فارسی','۱۹:۲۰'],['پهن','1 9 : 2 0']];
+function rowHTML(r){
+ if(r.t==='toggle')return `<div class="srow" data-row="${r.key}">
+   <div class="grow"><div class="lab">${r.label}</div><div class="sub">${r.sub||''}</div>
+   <div class="pend"></div></div>
+   <button class="sw" data-sw="${r.key}" aria-label="${esc(r.label)}"></button></div>`;
+ if(r.t==='fontpick')return `<div class="srow" data-row="${r.key}"><div class="grow">
+   <div class="lab">${r.label}</div><div class="sub">فعلی: <b data-fontcur></b> · فونت‌های بیشتر با دستور «فونت‌ها»</div>
+   <div class="fontpick">${FONT_CARDS.map(([n,s])=>
+    `<button class="fontcard" data-font="${n}"><b>${n}</b><span>${s}</span></button>`).join('')}</div>
+   <div class="pend"></div></div></div>`;
+ if(r.t==='segmented')return `<div class="srow" data-row="${r.key}"><div class="grow">
+   <div class="lab">${r.label}</div><div class="sub">${r.note||''}</div>
+   <div class="seg" style="margin-top:9px">${r.options.map(o=>
+    `<button data-seg="${o}">${faNum(o)}</button>`).join('')}</div>
+   <div class="pend"></div></div></div>`;
+ if(r.t==='chips')return `<div class="srow" data-row="${r.key}"><div class="grow">
+   <div class="lab">${r.label}</div>
+   <div class="chips">${r.options.map(o=>`<button class="chip" data-chip="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+   <div class="pend"></div></div></div>`;
+ if(r.t==='multichips')return `<div class="srow" data-row="${r.key}"><div class="grow">
+   <div class="chips"><button class="chip" data-all="1">${r.allLabel}</button>
+   ${r.options.map(o=>`<button class="chip" data-mchip="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+   <div class="pend"></div></div></div>`;
+ if(r.t==='readonly')return `<div class="srow"><div class="grow">
+   <div class="lab">${r.label}</div><div class="sub" data-ro></div>
+   <div class="sub">${r.sub||''}</div></div><span style="color:var(--mut)">${ic('pencil')}</span></div>`;
+ if(r.t==='preview')return `<div class="preview" id="textPreview">سلام، خوبی؟</div>
+   <div class="info">هر پیامی که خودتان بفرستید با این حالت می‌رود. متن انگلیسی با ۱۵+ فونت: «فونت متن …» ⓘ</div>`;
+ if(r.t==='info')return `<div class="info">${r.text}</div>`;
+ return '';
+}
+$('#settingsRoot').innerHTML=SECTIONS.map(sec=>
+ `<div class="card ${sec.locked?'locked':''}">
+   <h2 class="sec"><span class="ic">${ic(sec.icon)}</span>${sec.title}</h2>
+   ${sec.locked
+     ?`<p>🔒 این بخش بسته است. اول در ربات «⚙️ مدیریت سلف ← قابلیت‌های پرخطر» را بخوانید و قبول کنید؛ مسئولیتش با خودتان است. ⚠️</p>`
+     :sec.rows.map(rowHTML).join('')}
+  </div>`).join('');
+/* settings interactions */
+$$('#settingsRoot [data-sw]').forEach(b=>b.onclick=()=>
+ saveSetting(b.dataset.sw,!S.settings[b.dataset.sw],b.closest('.srow')));
+$$('#settingsRoot [data-font]').forEach(b=>b.onclick=()=>
+ saveSetting('clock_font',b.dataset.font,b.closest('.srow')));
+$$('#settingsRoot [data-seg]').forEach(b=>b.onclick=()=>
+ saveSetting('clock_interval_min',Number(b.dataset.seg),b.closest('.srow')));
+$$('#settingsRoot [data-chip]').forEach(b=>b.onclick=()=>
+ saveSetting('text_mode',b.dataset.chip,b.closest('.srow')));
+$$('#settingsRoot [data-mchip]').forEach(b=>b.onclick=()=>{
+ const cur=new Set(S.settings.price_sources);
+ cur.has(b.dataset.mchip)?cur.delete(b.dataset.mchip):cur.add(b.dataset.mchip);
+ saveSetting('price_sources',PRICE_SOURCES.filter(x=>cur.has(x)),b.closest('.srow'))});
+const allBtn=$('#settingsRoot [data-all]');
+if(allBtn)allBtn.onclick=()=>saveSetting('price_sources',
+ S.settings.price_sources.length===PRICE_SOURCES.length?[]:[...PRICE_SOURCES],
+ allBtn.closest('.srow'));
+
+/* ============ دستورات (embedded from spec/commands.json) ============ */
+const COMMANDS=[{"name_fa":"انقضا","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"اشتراک بالون سلف تا کی است","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"آمار اکانت","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"تعداد پیوی‌ها، گروه‌ها، کانال‌ها، ربات‌ها و مخاطب‌ها","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"بازنشانی سلف","name_en":null,"category":"راهنما و سیستم","args":"[تایید]","description_fa":"همه‌ی تنظیم‌ها به حالت اول (یادداشت‌ها و لیست‌ها می‌مانند؛ با تأیید)","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"ری استارت سلف","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"سلف دوباره وصل می‌شود (وقتی چیزی گیر کرده)","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"راهنما","name_en":null,"category":"راهنما و سیستم","args":"[بخش]","description_fa":"راهنمای همه‌ی دستورها","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"پینگ","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"سرعت پاسخ و زمان روشن بودن","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"وضعیت","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"وضعیت سلف و قابلیت‌های روشن","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"تنظیمات","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"خلاصه‌ی همه‌ی تنظیمات","dangerous":false,"source_shot":"shot-3-1"},{"name_fa":"پنل","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"پنل دکمه‌ای شیشه‌ای تنظیمات در همین چت","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"سلف غیرفعال","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"سلف فقط در همین چت خاموش: دستورها، منشی، پاسخ خودکار، فونت متن، ضد حذف، تبلیغ و … این‌جا کاری نمی‌کنند","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"سلف فعال","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"سلف در همین چت دوباره روشن","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"سلف","name_en":null,"category":"راهنما و سیستم","args":"روشن|خاموش","description_fa":"کل سلف در همه‌ی چت‌ها خاموش یا روشن (اتصال می‌ماند؛ برای فقط یک چت: «سلف غیرفعال»)","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"پاکسازی لیست","name_en":null,"category":"راهنما و سیستم","args":"","description_fa":"همه‌ی «پاکسازی لیست …»ها: سکوت، معاف، عضویت اجباری، پاسخ، فیلتر، ضد فحش، ردیاب، پیام روزانه، کارها، تبلیغ، بن","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"پاکسازی پاسخ","name_en":null,"category":"راهنما و سیستم","args":"[ثانیه]","description_fa":"پاسخ دستورها بعد از چند ثانیه خودکار پاک شود (۰ = خاموش)","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"ساعت اسم","name_en":null,"category":"ساعت","args":"روشن|خاموش","description_fa":"ساعت زنده روی فامیلی (اسم کوچک دست نمی‌خورد)","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"ساعت بیو","name_en":null,"category":"ساعت","args":"روشن|خاموش","description_fa":"ساعت و تاریخ زنده در بیو","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"ساعت بیو متن","name_en":null,"category":"ساعت","args":"<قالب>","description_fa":"قالب بیو، مثلاً «{time} | {day}» 🕐","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"فونت ساعت","name_en":null,"category":"ساعت","args":"[شماره]","description_fa":"انتخاب فونت ساعت (بدون شماره: لیست فونت‌ها)","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"فونت‌ها","name_en":null,"category":"ساعت","args":"","description_fa":"نمایش همه‌ی فونت‌های ساعت","dangerous":false,"source_shot":"shot-3-2"},{"name_fa":"ساعت فاصله","name_en":null,"category":"ساعت","args":"۱|۵|۱۰","description_fa":"ساعت هر چند دقیقه به‌روز شود (۵ و ۱۰ کم‌خطرتر است)","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"ساعت","name_en":null,"category":"ساعت","args":"","description_fa":"ساعت و تاریخ شمسی و میلادی","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"تنظیم اسم","name_en":null,"category":"پروفایل","args":"<متن>","description_fa":"تغییر اسم کوچک","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"تنظیم فامیل","name_en":null,"category":"پروفایل","args":"<متن>","description_fa":"تغییر فامیلی (با ساعت روشن، ساعت جای آن می‌نشیند)","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"تنظیم بیو","name_en":null,"category":"پروفایل","args":"<متن>","description_fa":"تغییر بیو (حداکثر ۷۰ حرف)","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"تنظیم عکس","name_en":null,"category":"پروفایل","args":"","description_fa":"روی یک عکس ریپلای کنید تا عکس پروفایل شود","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"اسم چرخشی","name_en":null,"category":"پروفایل","args":"[روشن|خاموش]","description_fa":"اسمتان هر بار یکی از قالب‌های لیست (بی آرگومان: لیست)","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"اسم چرخشی افزودن","name_en":null,"category":"پروفایل","args":"<قالب>","description_fa":"یک قالب به لیست اسم چرخشی (متغیرها: {time} {date} {day} {month} {year} {heart})","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"اسم چرخشی حذف","name_en":null,"category":"پروفایل","args":"<شماره|همه>","description_fa":"حذف یک قالب از لیست اسم چرخشی","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"بیو چرخشی","name_en":null,"category":"پروفایل","args":"[روشن|خاموش]","description_fa":"بیوتان هر بار یکی از قالب‌های لیست (بی آرگومان: لیست)","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"بیو چرخشی افزودن","name_en":null,"category":"پروفایل","args":"<قالب>","description_fa":"یک قالب به لیست بیو چرخشی (متغیرها: {time} {date} {day} {month} {year} {heart})","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"بیو چرخشی حذف","name_en":null,"category":"پروفایل","args":"<شماره|همه>","description_fa":"حذف یک قالب از لیست بیو چرخشی","dangerous":false,"source_shot":"shot-3-3"},{"name_fa":"تنظیم یوزرنیم","name_en":null,"category":"پروفایل","args":"<یوزرنیم|حذف>","description_fa":"عوض کردن یا برداشتن یوزرنیم اکانت","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"خروجی مخاطبین","name_en":null,"category":"پروفایل","args":"","description_fa":"فایل همه‌ی مخاطب‌ها (vcf) در پیام‌های ذخیره‌شده","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"بکاپ چت","name_en":null,"category":"پروفایل","args":"[تعداد]","description_fa":"متن پیام‌های همین چت (پیش‌فرض ۱٬۰۰۰، تا ۵٬۰۰۰) به‌شکل فایل در پیام‌های ذخیره‌شده","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"ضد حذف","name_en":null,"category":"ضد حذف و لاگ","args":"روشن|خاموش","description_fa":"پیامی که طرف در پیوی پاک کند برایتان فرستاده می‌شود","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"ضد حذف رسانه","name_en":null,"category":"ضد حذف و لاگ","args":"روشن|خاموش","description_fa":"عکس، ویدیو، ویس و فایل حذف‌شده هم برگردد (در کانال آرشیو خصوصی نگه‌داری می‌شود)","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"ضد ویرایش","name_en":null,"category":"ضد حذف و لاگ","args":"روشن|خاموش","description_fa":"نسخه‌ی قبل از ویرایش پیام‌های پیوی را نشان می‌دهد","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"لاگ","name_en":null,"category":"ضد حذف و لاگ","args":"پیوی|کانال","description_fa":"گزارش‌ها به پیام‌های ذخیره‌شده یا کانال آرشیو برود","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"ذخیره","name_en":null,"category":"ضد حذف و لاگ","args":"","description_fa":"پیام ریپلای‌شده را در پیام‌های ذخیره‌شده نگه می‌دارد","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"منشی","name_en":null,"category":"منشی و پاسخ خودکار","args":"روشن|خاموش","description_fa":"جواب خودکار به پیوی‌ها","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"منشی رسانه","name_en":null,"category":"منشی و پاسخ خودکار","args":"","description_fa":"روی یک عکس، گیف، ویس، ویدیو، فایل یا استیکر ریپلای کنید: منشی همان را با متنش (کپشن) می‌فرستد","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"منشی رسانه حذف","name_en":null,"category":"منشی و پاسخ خودکار","args":"","description_fa":"منشی دوباره فقط متن بفرستد","dangerous":false,"source_shot":"shot-3-4"},{"name_fa":"منشی هوشمند","name_en":null,"category":"منشی و پاسخ خودکار","args":"روشن|خاموش","description_fa":"فقط به کسی که اولین بار به شما پیام می‌دهد، یک بار، با متن خودش جواب می‌دهد","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی هوشمند متن","name_en":null,"category":"منشی و پاسخ خودکار","args":"<متن>","description_fa":"متن منشی هوشمند؛ متغیرها: {name} {time} {date} {day}","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی متن","name_en":null,"category":"منشی و پاسخ خودکار","args":"<متن>","description_fa":"متن منشی؛ متغیرها: {name} {time} {date} {day}","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی متن غیبت","name_en":null,"category":"منشی و پاسخ خودکار","args":"<متن|حذف>","description_fa":"متن جدا برای وقتی که چند دقیقه پیام نداده‌اید (چند دقیقه: «منشی غیبت ۱۰»)؛ بقیه‌ی وقت‌ها همان «منشی متن»","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی حالت","name_en":null,"category":"منشی و پاسخ خودکار","args":"همیشه|غیبت","description_fa":"همیشه جواب بدهد یا فقط وقتی شما پیام نداده‌اید","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی زمان","name_en":null,"category":"منشی و پاسخ خودکار","args":"<دقیقه>","description_fa":"هر نفر حداکثر هر چند دقیقه یک جواب بگیرد","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"منشی غیبت","name_en":null,"category":"منشی و پاسخ خودکار","args":"<دقیقه>","description_fa":"بعد از چند دقیقه بی‌فعالیتی شما، منشی جواب بدهد","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"پاسخ خودکار","name_en":null,"category":"منشی و پاسخ خودکار","args":"روشن|خاموش","description_fa":"جواب به کلمه‌های تعریف‌شده در پیوی","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"پاسخ افزودن","name_en":null,"category":"منشی و پاسخ خودکار","args":"<کلمه> | <جواب>","description_fa":"مثلاً «پاسخ افزودن سلام | علیک سلام 🌹»","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"پاسخ حذف","name_en":null,"category":"منشی و پاسخ خودکار","args":"<کلمه>","description_fa":"حذف یک پاسخ خودکار","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"پاسخ لیست","name_en":null,"category":"منشی و پاسخ خودکار","args":"","description_fa":"همه‌ی پاسخ‌های خودکار","dangerous":false,"source_shot":"shot-3-5"},{"name_fa":"پاکسازی لیست پاسخ","name_en":null,"category":"منشی و پاسخ خودکار","args":"","description_fa":"حذف همه‌ی پاسخ‌های خودکار","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"پوکر","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"در همین چت هر کس 😐 بفرستد، 😐 جواب می‌گیرد","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"پوکر همه","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"پوکر در همه‌ی چت‌ها (پیوی و گروه)","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"فیک اینجا","name_en":null,"category":"حالت و خودکارها","args":"تایپ|ویس|ویدیو|ویدیومسیج|عکس|بازی|ا…","description_fa":"فقط در همین چت، وقتی پیام می‌آید «در حال نوشتن…» و… نشان داده شود","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"سین اینجا","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"پیام‌های همین چت خودکار خوانده (سین) شود","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"سین منشن","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"منشن‌ها و ریپلای‌ها به شما خودکار خوانده شوند (علامت @ نماند)","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"ترک خودکار","name_en":null,"category":"حالت و خودکارها","args":"روشن|غریبه‌ها|خاموش","description_fa":"اگر شما را به گروهی اضافه کنند خودکار بیرون بیاید (غریبه‌ها: فقط وقتی مخاطبتان نیستند)","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"ترجمه خودکار","name_en":null,"category":"حالت و خودکارها","args":"<زبان>|خاموش","description_fa":"پیام‌هایی که در همین چت می‌فرستید خودکار به این زبان ترجمه شوند (مثلاً «ترجمه خودکار انگلیسی»)","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"وضعیت اینجا","name_en":null,"category":"حالت و خودکارها","args":"","description_fa":"چه چیزهایی در همین چت روشن است (پوکر، فیک، سین، ترجمه، حالت متن، فیلتر)","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"ریاکشن خودکار","name_en":null,"category":"حالت و خودکارها","args":"<ایموجی>|خاموش","description_fa":"روی هر پیامی که در پیوی می‌آید یک ریاکشن زده شود","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"ریاکشن اینجا","name_en":null,"category":"حالت و خودکارها","args":"<ایموجی>|خاموش","description_fa":"روی هر پیام تازه‌ی همین چت یک ریاکشن زده شود","dangerous":false,"source_shot":"shot-3-6"},{"name_fa":"ضد فحش","name_en":null,"category":"ضد فحش","args":"روشن|خاموش","description_fa":"فحش در پیوی پاک و (پیش‌فرض) اخطار داده می‌شود؛ دفاعی است و فحش نمی‌فرستد","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش حالت","name_en":null,"category":"ضد فحش","args":"اخطار|سکوت|بلاک","description_fa":"بعد از چند بار فحش: اخطار (پیش‌فرض)، سکوت یا بلاک","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش تعداد","name_en":null,"category":"ضد فحش","args":"<تعداد>","description_fa":"چند بار فحش تا سکوت/بلاک (پیش‌فرض ۳)","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش افزودن","name_en":null,"category":"ضد فحش","args":"<کلمه>","description_fa":"یک کلمه به لیست","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش حذف","name_en":null,"category":"ضد فحش","args":"<کلمه>","description_fa":"برداشتن یک کلمه","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش لیست","name_en":null,"category":"ضد فحش","args":"","description_fa":"کلمه‌های ضد فحش","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"پاکسازی لیست ضد فحش","name_en":null,"category":"ضد فحش","args":"","description_fa":"برگشت به کلمه‌های پیش‌فرض","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"ضد فحش متن","name_en":null,"category":"ضد فحش","args":"<متن>","description_fa":"متن اخطار؛ پیش‌فرض محترمانه","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"حریم","name_en":null,"category":"حریم و قفل پیوی","args":"[مورد] [همه|مخاطبین|هیچکس]","description_fa":"حریم خصوصی اکانت (شماره، بازدید، عکس، بیو، فوروارد، تماس، دعوت، تولد)","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"قفل پیوی","name_en":null,"category":"حریم و قفل پیوی","args":"روشن|خاموش","description_fa":"غریبه‌ها هشدار می‌گیرند و بعد از چند پیام بلاک می‌شوند (مخاطب‌ها آزادند)","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"قفل پیوی هشدار","name_en":null,"category":"حریم و قفل پیوی","args":"<تعداد>","description_fa":"چند هشدار قبل از بلاک (۰ تا ۱۰؛ ۰ = بی هشدار)","dangerous":false,"source_shot":"shot-3-7"},{"name_fa":"قفل پیوی متن","name_en":null,"category":"حریم و قفل پیوی","args":"<متن>","description_fa":"متن هشدار قفل پیوی","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"معاف","name_en":null,"category":"حریم و قفل پیوی","args":"[ریپلای|@یوزرنیم]","description_fa":"از قفل پیوی و عضویت اجباری معاف شود","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"لغو معاف","name_en":null,"category":"حریم و قفل پیوی","args":"[ریپلای|@یوزرنیم]","description_fa":"برداشتن معافیت","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"لیست معاف","name_en":null,"category":"حریم و قفل پیوی","args":"","description_fa":"معاف‌ها","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"پاکسازی لیست معاف","name_en":null,"category":"حریم و قفل پیوی","args":"[تایید]","description_fa":"همه برداشته شوند (با تأیید)","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"سکوت","name_en":null,"category":"سکوت و بلاک","args":"[ریپلای|@یوزرنیم]","description_fa":"پیام‌های یک نفر خودکار پاک شود، فقط در همان چت: پیوی‌اش، یا گروهی که ادمینید","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"لغو سکوت","name_en":null,"category":"سکوت و بلاک","args":"[ریپلای|@یوزرنیم]","description_fa":"برداشتن سکوت در همان چت","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"لیست سکوت","name_en":null,"category":"سکوت و بلاک","args":"","description_fa":"ساکت‌شده‌ها (در گروه: همان گروه)","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"پاکسازی لیست سکوت","name_en":null,"category":"سکوت و بلاک","args":"","description_fa":"خالی کردن لیست سکوت (در گروه: همان گروه)","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"بلاک","name_en":null,"category":"سکوت و بلاک","args":"[ریپلای|@یوزرنیم]","description_fa":"بلاک کاربر","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"آنبلاک","name_en":null,"category":"سکوت و بلاک","args":"[ریپلای|@یوزرنیم]","description_fa":"رفع بلاک","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"نشست‌ها","name_en":null,"category":"سکوت و بلاک","args":"","description_fa":"دستگاه‌های وارد شده به اکانت","dangerous":false,"source_shot":"shot-3-8"},{"name_fa":"قطع نشست","name_en":null,"category":"سکوت و بلاک","args":"<شماره>","description_fa":"بستن یک نشست از لیست «نشست‌ها»","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن پنهان","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن پنهان (با زدن دیده می‌شود)","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن بولد","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن پررنگ","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن ایتالیک","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن کج","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن مونو","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن کد (روی آن بزنند کپی می‌شود)","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن خط خورده","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن خط‌خورده","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن زیرخط","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن زیرخط‌دار","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن نقل قول","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن در قاب نقل‌قول","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"متن کشیده","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن فارسی کشیده («ســـلام»)","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"حالت متن","name_en":null,"category":"حالت متن و فونت","args":"بولد|ایتالیک|زیرخط|خط‌خورده|کد|اسپویلر|ا…","description_fa":"همه‌ی پیام‌های شما خودکار با این حالت فرستاده شود","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"حالت متن اینجا","name_en":null,"category":"حالت متن و فونت","args":"بولد|ایتالیک|…|هشتگ|منشن|عادی|پ…","description_fa":"حالت متن فقط در همین چت («عادی»: ساده، «پیش‌فرض»: مثل بقیه)","dangerous":false,"source_shot":"shot-3-9"},{"name_fa":"امضا","name_en":null,"category":"حالت متن و فونت","args":"روشن|خاموش","description_fa":"یک امضا زیر همه‌ی پیام‌های متنی شما","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"امضا متن","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن امضا (و روشن شدنش)؛ متغیرها: {time} {date} {day}","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"تبدیل کیبورد","name_en":null,"category":"ابزارها","args":"[متن|ریپلای]","description_fa":"متن تایپ‌شده با کیبورد اشتباه درست می‌شود («sghl» ← «سلام»)","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"منشن متن","name_en":null,"category":"ابزارها","args":"<متن>","description_fa":"با ریپلای روی پیام کسی: متن شما لینکی به پروفایل او می‌شود","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"ارسال دوباره","name_en":null,"category":"ابزارها","args":"روشن|خاموش","description_fa":"پاک و ارسال دوباره به‌جای ویرایش (بی «ویرایش‌شده»)","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"ماشین تحریر خودکار","name_en":null,"category":"ابزارها","args":"روشن|خاموش","description_fa":"پیام‌های کوتاه (تا ۶۰ حرف) حرف‌به‌حرف تایپ می‌شوند","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"ماشین تحریر سرعت","name_en":null,"category":"ابزارها","args":"۱|۲|۳|۴|۵","description_fa":"سرعت ماشین تحریر (۱ آهسته، ۵ تند)","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"فونت متن","name_en":null,"category":"حالت متن و فونت","args":"<متن>","description_fa":"متن را با ۱۵+ فونت نشان می‌دهد (روی هر کدام بزنید کپی می‌شود)","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"معکوس","name_en":null,"category":"ابزارها","args":"<متن>","description_fa":"برعکس کردن متن","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"شمارش","name_en":null,"category":"ابزارها","args":"[متن|ریپلای]","description_fa":"تعداد حرف، کلمه و خط","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"اعداد","name_en":null,"category":"ابزارها","args":"انگلیسی|فارسی","description_fa":"عددهای سلف (قیمت، ساعت، منشی، بیو) انگلیسی (123) یا فارسی (۱۲۳)","dangerous":false,"source_shot":"shot-3-10"},{"name_fa":"تبدیل اعداد","name_en":null,"category":"ابزارها","args":"<متن>","description_fa":"اعداد انگلیسی ↔ فارسی","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"زبان ها","name_en":null,"category":"ابزارها","args":"","description_fa":"زبان‌هایی که «ترجمه» می‌شناسد","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"شماره من","name_en":null,"category":"ابزارها","args":"","description_fa":"شماره‌ی خودتان را به‌شکل مخاطب در همین چت می‌فرستد","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"افزودن مخاطب","name_en":null,"category":"ابزارها","args":"[ریپلای|@یوزرنیم] [اسم]","description_fa":"کاربر به مخاطب‌هایتان اضافه شود","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"چک هش","name_en":null,"category":"ابزارها","args":"<هش تراکنش>","description_fa":"بررسی تراکنش ترون، بیت‌کوین، اتریوم، BNB و پالیگان (مبلغ، فرستنده و گیرنده، وضعیت و زمان)؛ یا روی پیامی که هش دارد ریپلای کنید","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"هش چکر","name_en":null,"category":"ابزارها","args":"روشن|خاموش","description_fa":"هش، یا آدرس تون تنها، که خودتان بفرستید یا در پیوی برایتان بفرستند، خودکار بررسی می‌شود","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"کار افزودن","name_en":null,"category":"یادداشت و کارها","args":"<متن>","description_fa":"یک کار به لیست کارها","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"لیست کارها","name_en":null,"category":"یادداشت و کارها","args":"","description_fa":"لیست کارها (انجام‌شده‌ها تیک‌دار)","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"کار انجام","name_en":null,"category":"یادداشت و کارها","args":"<شماره>","description_fa":"تیک زدن (یا برداشتن تیک) یک کار","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"کار حذف","name_en":null,"category":"یادداشت و کارها","args":"<شماره|همه>","description_fa":"حذف یک کار، «انجام‌شده‌ها» یا «همه»","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"لینک کوتاه","name_en":null,"category":"ابزارها","args":"<لینک>","description_fa":"لینک کوتاه (is.gd)","dangerous":false,"source_shot":"shot-3-11"},{"name_fa":"جستجو ویکی","name_en":null,"category":"ابزارها","args":"<عبارت>","description_fa":"خلاصه از ویکی‌پدیا (فارسی یا انگلیسی)","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"اطلاعات آیپی","name_en":null,"category":"ابزارها","args":"<آیپی یا دامنه>","description_fa":"کشور، شهر و شبکه‌ی یک آیپی یا دامنه","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"آیدی","name_en":null,"category":"ابزارها","args":"[@یوزرنیم]","description_fa":"آیدی عددی شما و این چت؛ با ریپلای: فرستنده، نویسنده‌ی فوروارد و هر کسی که تگ شده","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"اطلاعات","name_en":null,"category":"ابزارها","args":"[ریپلای|@یوزرنیم]","description_fa":"مشخصات کامل یک کاربر","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"حساب","name_en":null,"category":"ابزارها","args":"<عبارت>","description_fa":"ماشین‌حساب: + - × ÷ ^ ٪ و sqrt… (مثلاً «حساب ۱۲×۲۵۰۰۰»)","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"ترجمه","name_en":null,"category":"ابزارها","args":"[زبان] [متن|ریپلای]","description_fa":"ترجمه (مثلاً «ترجمه انگلیسی سلام» یا ریپلای + «ترجمه»)","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"هوا","name_en":null,"category":"ابزارها","args":"[شهر]","description_fa":"وضعیت هوا (پیش‌فرض تهران)","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"اذان","name_en":null,"category":"ابزارها","args":"[شهر]","description_fa":"اوقات شرعی امروز (پیش‌فرض تهران)","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"یادداشت ذخیره","name_en":null,"category":"یادداشت و کارها","args":"<نام> [متن|ریپلای]","description_fa":"ذخیره‌ی یک متن یا رسانه (با ریپلای) با نام","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"یادداشت","name_en":null,"category":"یادداشت و کارها","args":"<نام>","description_fa":"نمایش یادداشت","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"یادداشت‌ها","name_en":null,"category":"یادداشت و کارها","args":"","description_fa":"لیست یادداشت‌ها","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"یادداشت حذف","name_en":null,"category":"یادداشت و کارها","args":"<نام>","description_fa":"حذف یادداشت","dangerous":false,"source_shot":"shot-3-12"},{"name_fa":"کیوآر","name_en":null,"category":"ابزارها","args":"<متن یا لینک>","description_fa":"ساخت QR کد","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"لینک","name_en":null,"category":"ابزارها","args":"","description_fa":"لینک پیام ریپلای‌شده (گروه و کانال)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"سن","name_en":null,"category":"ابزارها","args":"<تاریخ تولد>","description_fa":"سن، روز تولد و روزهای مانده تا تولد («سن ۱۳۷۵/۵/۲۰»)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"پیام روزانه","name_en":null,"category":"یادداشت و کارها","args":"<ساعت> <متن>","description_fa":"هر روز سر یک ساعت همین پیام در همین چت فرستاده شود (حداکثر ۱۰)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"پیام روزانه لیست","name_en":null,"category":"یادداشت و کارها","args":"","description_fa":"پیام‌های روزانه","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"پیام روزانه حذف","name_en":null,"category":"یادداشت و کارها","args":"<شماره|همه>","description_fa":"حذف یک پیام روزانه","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"پاکسازی لیست پیام روزانه","name_en":null,"category":"یادداشت و کارها","args":"","description_fa":"حذف همه‌ی پیام‌های روزانه","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"تقویم","name_en":null,"category":"ابزارها","args":"","description_fa":"امروز به شمسی، میلادی و قمری، و روزهای مانده تا نوروز","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"تبدیل تاریخ","name_en":null,"category":"ابزارها","args":"<تاریخ>","description_fa":"شمسی ↔ میلادی («تبدیل تاریخ ۱۴۰۳/۵/۲۰» یا «تبدیل تاریخ 2024/8/10»)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"ساعت جهانی","name_en":null,"category":"ابزارها","args":"[شهر]","description_fa":"ساعت شهرهای دنیا (بی شهر: چند شهر مهم)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"یادآوری","name_en":null,"category":"یادداشت و کارها","args":"<زمان> <متن>","description_fa":"یادآوری در پیام‌های ذخیره‌شده (مثلاً «یادآوری ۳۰ دقیقه جلسه» یا «یادآوری فردا ۹ کلاس»)","dangerous":false,"source_shot":"shot-3-13"},{"name_fa":"زمانبندی","name_en":null,"category":"یادداشت و کارها","args":"<زمان> <متن>","description_fa":"ارسال زمان‌بندی‌شده در همین چت (با زمان‌بندی خود تلگرام)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"کارت ثبت","name_en":null,"category":"ابزارها","args":"<شماره> [نام] [شبا]","description_fa":"ذخیره‌ی کارت بانکی (تا ۵ کارت؛ بانک خودکار تشخیص داده می‌شود؛ شبا با فاصله هم قبول است)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"کارت","name_en":null,"category":"ابزارها","args":"[شماره]","description_fa":"فرستادن کارت‌ها در همین چت (روی شماره بزنند کپی می‌شود)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"کارت حذف","name_en":null,"category":"ابزارها","args":"<شماره|همه>","description_fa":"حذف یک کارت (شماره‌ی ردیف یا چهار رقم آخر)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"مورس","name_en":null,"category":"ابزارها","args":"<متن>","description_fa":"کد مورس (انگلیسی)، یا خواندن کد مورس","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"هش","name_en":null,"category":"ابزارها","args":"[الگوریتم] <متن>","description_fa":"هش md5 / sha1 / sha256 / sha512 (پیش‌فرض sha256؛ یا روی پیامی ریپلای)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"بیس 64","name_en":null,"category":"ابزارها","args":"انکد|دیکد <متن>","description_fa":"رمزگذاری یا خواندن Base64 (یا روی پیامی ریپلای)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"به حروف","name_en":null,"category":"ابزارها","args":"<عدد>","description_fa":"عدد با حروف فارسی («به حروف ۱۲۵۰۰۰۰» ← یک میلیون و دویست و پنجاه هزار)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"رمز ساز","name_en":null,"category":"ابزارها","args":"[طول]","description_fa":"رمز قوی و تصادفی (پیش‌فرض ۱۶ کاراکتر)","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"بررسی شبا","name_en":null,"category":"ابزارها","args":"<شبا>","description_fa":"درستی شماره شبا و بانک آن","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"بررسی کارت","name_en":null,"category":"ابزارها","args":"<شماره کارت>","description_fa":"بانک و درستی شماره کارت","dangerous":false,"source_shot":"shot-3-14"},{"name_fa":"بررسی کد ملی","name_en":null,"category":"ابزارها","args":"<کد>","description_fa":"درستی کد ملی (رقم کنترل)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"جستجو موزیک","name_en":null,"category":"رسانه و جستجو","args":"<نام>","description_fa":"یک آهنگ از جستجوی خود تلگرام (کانال‌های عمومی) همین‌جا فرستاده می‌شود","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"جستجو گیف","name_en":null,"category":"رسانه و جستجو","args":"<متن>","description_fa":"یک گیف دربارهٔ متن (از gif@ خود تلگرام)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"جستجو عکس","name_en":null,"category":"رسانه و جستجو","args":"<متن>","description_fa":"یک عکس دربارهٔ متن (از pic@)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"جستجو ویدیو","name_en":null,"category":"رسانه و جستجو","args":"<متن>","description_fa":"یک ویدیوی یوتیوب دربارهٔ متن (از vid@)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"تبدیل فایل","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"رسانه‌ی ریپلای‌شده به‌شکل فایل (بی فشرده‌سازی)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"تبدیل عکس","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"استیکر (ساده یا ویدیویی)، فایل تصویری یا اولین فریم ویدیو به عکس","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"تبدیل گیف","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"ویدیو، استیکر ویدیویی یا فایل گیف به گیف تلگرام (بی صدا؛ در تلگرام با «ذخیره در گیف‌ها» نگه داشته می‌شود)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"گیف فایل","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"ویدیو یا گیف به فایل GIF واقعی (ذخیره‌اش در گالری هم گیف است؛ تا ۱۵ ثانیه)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"به استیکر","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"عکس به استیکر؛ گیف یا ویدیو به استیکر ویدیویی (۳ ثانیه‌ی اول)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"ویدیو مسیج","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"ویدیو یا گیف به ویدیو مسیج گرد (۶۰ ثانیه‌ی اول)","dangerous":false,"source_shot":"shot-3-15"},{"name_fa":"تبدیل ویدیو","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"گیف یا فایل ویدیویی به ویدیو","dangerous":false,"source_shot":"shot-3-16"},{"name_fa":"تبدیل موزیک","name_en":null,"category":"رسانه و جستجو","args":"[عنوان]","description_fa":"ویس، فایل صوتی یا صدای یک ویدیو به موزیک (با عنوان)","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"تبدیل ویس","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"هر فایل صوتی، موزیک یا صدای یک ویدیو به ویس","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"متن ویس","name_en":null,"category":"رسانه و جستجو","args":"","description_fa":"متن یک ویس یا ویدیومسیج (با تبدیل خود تلگرام؛ پرمیوم)","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"دلار","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"دلار آزاد از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"یورو","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"یورو از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"تتر","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"تتر از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"تون","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"تون‌کوین از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"بیتکوین","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"بیت‌کوین از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"اتریوم","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"اتریوم از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"طلا","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"طلای ۱۸ عیار (گرم) از چند منبع","dangerous":false,"source_shot":"shot-4-1"},{"name_fa":"سکه امامی","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"سکه امامی از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"سکه بهار","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"سکه بهار آزادی از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"نیم سکه","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"نیم سکه از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"ربع سکه","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"ربع سکه از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"انس","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"انس طلا (جهانی) از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"پوند","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"پوند از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"درهم","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"درهم امارات از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"لیر","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"لیر ترکیه از چند منبع","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"استار","name_en":null,"category":"قیمت‌ها","args":"[مقدار]","description_fa":"قیمت استار تلگرام به تومان و دلار (خرید و برداشت)؛ با تعداد: «۱۰۰۰ استار»","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"صرافی","name_en":null,"category":"قیمت‌ها","args":"","description_fa":"همه‌ی ارزها یک‌جا؛ هر کدام جدا هم با نامش: «دینار»، «ریال عربستان»، «دینار کویت»، «یوان»، «روبل»، «افغانی»، «روپیه»، «منات»، «لاری»، «فرانک»، «دلار کانادا» و … (با مقدار: «۱۰۰ دینار»)","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"قیمت","name_en":null,"category":"قیمت‌ها","args":"[دلار|تتر|تون|…]","description_fa":"خلاصه‌ی دلار، یورو، تتر، تون، بیت‌کوین، اتریوم، طلا و استار (یا همان‌هایی که بنویسید)","dangerous":false,"source_shot":"shot-4-2"},{"name_fa":"منبع قیمت","name_en":null,"category":"قیمت‌ها","args":"همه|نوبیتکس|اکسیر|…","description_fa":"قیمت‌ها از کدام منبع‌ها بیاید (بی چیزی بعدش: وضعیت فعلی)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"موجودی تون","name_en":null,"category":"قیمت‌ها","args":"<آدرس ولت>","description_fa":"چند TON و چند دلار، توکن‌ها و ارزش کل به تومان؛ یا ریپلای روی آدرس","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"گردش ولت","name_en":null,"category":"قیمت‌ها","args":"<آدرس ولت>","description_fa":"۱۰ تراکنش آخر کیف پول تون، ورودی و خروجی؛ یا ریپلای روی آدرس","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"جستجو کلمه","name_en":null,"category":"مدیریت چت","args":"<کلمه>","description_fa":"چند بار این کلمه در همین چت آمده و آخرین‌هایش","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"پاکسازی چت","name_en":null,"category":"مدیریت چت","args":"[تایید]","description_fa":"همه‌ی پیام‌های همین پیوی برای هر دو طرف پاک شود (با تأیید)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"پین دوباره","name_en":null,"category":"مدیریت چت","args":"","description_fa":"پیام سنجاق‌شده دوباره سنجاق شود (با اعلان برای همه)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"تخریب","name_en":null,"category":"مدیریت چت","args":"<ثانیه> <متن>","description_fa":"پیامی که بعد از چند ثانیه خودش پاک می‌شود (یا روی پیام خودتان ریپلای کنید)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"آمار چت","name_en":null,"category":"مدیریت چت","args":"","description_fa":"تعداد پیام‌ها، پیام‌های شما، عکس، ویدیو، ویس، فایل و لینک همین چت","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"سین همه","name_en":null,"category":"مدیریت چت","args":"[پیوی|گروه|کانال|ربات]","description_fa":"همه‌ی چت‌های خوانده‌نشده سین شوند (یا فقط یک نوع)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"حذف خودکار اینجا","name_en":null,"category":"مدیریت چت","args":"<مدت>|خاموش","description_fa":"حذف خودکار پیام‌های این چت بعد از مدتی (قابلیت خود تلگرام؛ «۱ روز»، «۱ هفته»، «۱ ماه»)","dangerous":false,"source_shot":"shot-4-3"},{"name_fa":"پاک","name_en":null,"category":"مدیریت چت","args":"<تعداد>","description_fa":"پاک کردن چند پیام آخر خودتان در همین چت (حداکثر ۱۰۰)","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"کپی","name_en":null,"category":"مدیریت چت","args":"","description_fa":"کپی پیام ریپلای‌شده بدون «فوروارد از»","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"پین","name_en":null,"category":"مدیریت چت","args":"[زمان]","description_fa":"سنجاق کردن پیام ریپلای‌شده؛ با زمان خودکار برداشته می‌شود («پین ۱۰ دقیقه»، «پین ۳۰ ثانیه»)","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":null,"name_en":null,"category":"مدیریت چت","args":null,"description_fa":null,"dangerous":false,"source_shot":"shot-4-4","unreadable":true,"note":"کارت در اسکرین‌شات خالی رندر شده (بین «پین» و دستور بعدی)؛ متن دستور در تصویر نیست"},{"name_fa":null,"name_en":null,"category":"مدیریت چت","args":null,"description_fa":null,"dangerous":false,"source_shot":"shot-4-4","unreadable":true,"note":"کارت در اسکرین‌شات خالی رندر شده (بین «پین» و دستور بعدی)؛ متن دستور در تصویر نیست"},{"name_fa":"ردیاب افزودن","name_en":null,"category":"ردیاب و کانال","args":"<کلمه>","description_fa":"هر جا این کلمه در گروه‌ها گفته شود خبردار می‌شوید","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"ردیاب حذف","name_en":null,"category":"ردیاب و کانال","args":"<کلمه>","description_fa":"حذف یک کلمه از ردیاب","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"ردیاب لیست","name_en":null,"category":"ردیاب و کانال","args":"","description_fa":"کلمه‌های ردیاب","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"پاکسازی لیست ردیاب","name_en":null,"category":"ردیاب و کانال","args":"","description_fa":"حذف همه‌ی کلمه‌های ردیاب","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"کانال من","name_en":null,"category":"ردیاب و کانال","args":"[@کانال|حذف]","description_fa":"کانالی که «به کانال» پیام‌ها را آن‌جا می‌فرستد","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"به کانال","name_en":null,"category":"ردیاب و کانال","args":"","description_fa":"پیام ریپلای‌شده در «کانال من» کپی شود (بی «فوروارد از»)","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"اطلاعات گروه","name_en":null,"category":"مدیریت گروه","args":"[@یوزرنیم]","description_fa":"مشخصات همین گروه/کانال یا یک گروه/کانال دیگر","dangerous":false,"source_shot":"shot-4-4"},{"name_fa":"لینک گروه","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"لینک دعوت همین گروه/کانال","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"عنوان گروه","name_en":null,"category":"مدیریت گروه","args":"<متن>","description_fa":"تغییر عنوان همین گروه/کانال","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"ادمین ها","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"ادمین‌های گروه را صدا می‌زند (منشن، حداکثر ۳۰)","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"دعوت","name_en":null,"category":"مدیریت گروه","args":"<@یوزرنیم>","description_fa":"افزودن یک نفر به همین گروه","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"ترک گروه","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"بیرون آمدن از همین گروه/کانال","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"ترک همه گروه ها","name_en":null,"category":"مدیریت گروه","args":"[تایید]","description_fa":"بیرون آمدن از همه‌ی گروه‌ها (جز ساخته‌ی خودتان؛ با تأیید)","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"ساخت گروه","name_en":null,"category":"مدیریت گروه","args":"<نام>","description_fa":"ساخت سوپرگروه تازه با لینکش","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"ساخت کانال","name_en":null,"category":"مدیریت گروه","args":"<نام>","description_fa":"ساخت کانال تازه با لینکش","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"نظرسنجی","name_en":null,"category":"مدیریت گروه","args":"<سوال> | <گزینه> | <گزینه>","description_fa":"نظرسنجی در همین چت (۲ تا ۱۰ گزینه، با | جدا)","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"قرعه کشی","name_en":null,"category":"مدیریت گروه","args":"[تعداد]","description_fa":"روی یک پیام ریپلای کنید: برنده‌ها بین کسانی که به آن جواب داده‌اند (۱ تا ۲۰)","dangerous":false,"source_shot":"shot-4-5"},{"name_fa":"اخراج","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"بیرون کردن از گروه (می‌تواند برگردد)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"بن","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"بن کامل: بیرون و در لیست بن گروه (با لینک هم برنمی‌گردد)؛ ادمین نمی‌شود و جوابش دلیل را می‌گوید","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"حذف بن","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"از لیست بن درآوردن (ریپلای، @یوزرنیم، یا آیدی عددی از «لیست بن»)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"لیست بن","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"بن‌شده‌های همین گروه (با آیدی، برای «حذف بن»)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"محدود","name_en":null,"category":"مدیریت گروه","args":"[زمان] [ریپلای|@یوزرنیم]","description_fa":"کاربر نتواند پیام بدهد (مثلاً «محدود ۳۰ دقیقه یا «محدود ۲ ساعت»؛ بی زمان: همیشه)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"رفع محدود","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"برداشتن محدودیت","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"پاکسازی دیلیت اکانت","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"بیرون کردن اکانت‌های حذف‌شده از گروه","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"پاکسازی ربات","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"بیرون کردن ربات‌های گروه (جز ادمین‌ها)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"پاکسازی لیست بن","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"آزاد کردن همه‌ی بن‌شده‌های گروه","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":"پاکسازی رسانه","name_en":null,"category":"مدیریت گروه","args":"<نوع> [تعداد]","description_fa":"پاک کردن عکس/ویدیو/گیف/موزیک/ویس/فایل/لینک‌های همین چت (پیش‌فرض ۱۰۰)","dangerous":false,"source_shot":"shot-4-6"},{"name_fa":null,"name_en":null,"category":"مدیریت گروه","args":null,"description_fa":null,"dangerous":false,"source_shot":"shot-4-6","unreadable":true,"note":"کارت در اسکرین‌شات خالی رندر شده (بین «پاکسازی رسانه» و دستور بعدی)؛ متن دستور در تصویر نیست"},{"name_fa":"حذف پیام های کاربر","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"همه‌ی پیام‌های یک نفر در همین گروه پاک شود","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"ادمین کردن","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"ادمین کمکی (حذف، بن، دعوت، سنجاق؛ بی افزودن ادمین)","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"برکناری ادمین","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"برداشتن ادمینی","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"تنظیم لقب","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم] <لقب>","description_fa":"لقب کنار اسم، بی ادمین شدن (بی ریپلای: خودتان)؛ ۱۶ حرف، بی ایموجی","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"حذف لقب","name_en":null,"category":"مدیریت گروه","args":"[ریپلای|@یوزرنیم]","description_fa":"برداشتن لقب (بی ریپلای: خودتان)","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"قفل گروه","name_en":null,"category":"مدیریت گروه","args":"[زمان]","description_fa":"فقط ادمین‌ها پیام بدهند؛ با زمان خودکار باز می‌شود («قفل گروه ۳۰ دقیقه»)","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"باز کردن گروه","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"گروه دوباره باز","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"فیلتر کلمه","name_en":null,"category":"مدیریت گروه","args":"<کلمه>","description_fa":"پیام‌هایی که این کلمه را دارند در همین گروه خودکار پاک شوند («فیلتر» تنها یک کلمه‌ی معمولی است)","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"فیلتر حذف","name_en":null,"category":"مدیریت گروه","args":"<کلمه>","description_fa":"برداشتن یک کلمه از فیلتر","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"فیلتر لیست","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"کلمه‌های فیلتر همین گروه","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"پاکسازی لیست فیلتر","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"حذف همه‌ی کلمه‌های فیلتر همین گروه","dangerous":false,"source_shot":"shot-4-7"},{"name_fa":"قفل","name_en":null,"category":"مدیریت گروه","args":"<نوع>","description_fa":"قفل یک نوع برای اعضا: لینک، استیکر، گیف، عکس، ویدیو، ویس، ویدیومسیج، موزیک، فایل، نظرسنجی، بازی، اینلاین، دعوت، پین، اطلاعات، رسانه","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"باز کردن","name_en":null,"category":"مدیریت گروه","args":"<نوع>","description_fa":"باز کردن یک نوع قفل‌شده","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"قفل ها","name_en":null,"category":"مدیریت گروه","args":"","description_fa":"وضعیت قفل‌های گروه","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"خوشامد اینجا","name_en":null,"category":"مدیریت گروه","args":"<متن>|خاموش","description_fa":"خوشامد به عضوهای تازه ({نام}، {منشن}، {گروه})","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"حذف ورود خروج اینجا","name_en":null,"category":"مدیریت گروه","args":"روشن|خاموش","description_fa":"پیام‌های «… عضو شد / خارج شد» پاک شوند","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"ماشین تحریر","name_en":null,"category":"بازی و سرگرمی","args":"<متن>","description_fa":"متن حرف‌به‌حرف تایپ می‌شود","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"تبریک تولد","name_en":null,"category":"بازی و سرگرمی","args":"[نام]","description_fa":"پیام تبریک تولد با انیمیشن","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"گوی جادو","name_en":null,"category":"بازی و سرگرمی","args":"<سوال>","description_fa":"گوی جادو به سوال بله/نه جواب می‌دهد","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"عشق سنج","name_en":null,"category":"بازی و سرگرمی","args":"<اسم> و <اسم>","description_fa":"درصد عشق دو اسم (هر بار یک عدد تازه)","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"سنگ کاغذ قیچی","name_en":null,"category":"بازی و سرگرمی","args":"سنگ|کاغذ|قیچی","description_fa":"بازی سنگ، کاغذ، قیچی با سلف","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"هک","name_en":null,"category":"بازی و سرگرمی","args":"[ریپلای|@یوزرنیم]","description_fa":"انیمیشن شوخی «هک» (هیچ کاری واقعاً انجام نمی‌شود)","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"ضرب المثل","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"یک ضرب‌المثل فارسی","dangerous":false,"source_shot":"shot-4-8"},{"name_fa":"بازی این یا اون","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"یک سوال «این یا اون؟» برای گپ","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"شمارش معکوس","name_en":null,"category":"بازی و سرگرمی","args":"<ثانیه>","description_fa":"شمارش معکوس زنده روی همین پیام (۳ تا ۳۰ ثانیه)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"تاس","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🎲 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"دارت","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🎯 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"بسکتبال","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🏀 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"فوتبال","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال ⚽ (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"بولینگ","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🎳 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"اسلات","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🎰 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"شانس اسلات","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"ارسال 🎰 (تاس خود تلگرام)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"فال","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"فال حافظ با تعبیر فال، و معنی هر بیت و کل غزل به فارسی ساده (از گنجور)","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"قلب","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"انیمیشن قلب","dangerous":false,"source_shot":"shot-4-9"},{"name_fa":"شانس","name_en":null,"category":"بازی و سرگرمی","args":"<گزینه> | <گزینه> …","description_fa":"یکی را تصادفی انتخاب می‌کند","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"عدد","name_en":null,"category":"بازی و سرگرمی","args":"<از> <تا>","description_fa":"عدد تصادفی","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"سکه","name_en":null,"category":"بازی و سرگرمی","args":"","description_fa":"شیر یا خط","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ تنظیم","name_en":null,"category":"تبلیغات","args":"","description_fa":"فقط همین پیام تبلیغ باشد (ریپلای؛ چند تبلیغ: «تبلیغ جدید»)","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ جدید","name_en":null,"category":"تبلیغات","args":"","description_fa":"این پیام هم یکی از تبلیغ‌ها شود: عکس، گیف، متن با ایموجی پرمیوم… (ریپلای)","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ پیام‌ها","name_en":null,"category":"تبلیغات","args":"","description_fa":"تبلیغ‌ها با شماره","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ پیام حذف","name_en":null,"category":"تبلیغات","args":"<شماره>","description_fa":"حذف تبلیغ شماره‌ی … از «تبلیغ پیام‌ها»","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ ترتیب","name_en":null,"category":"تبلیغات","args":"نوبتی|تصادفی","description_fa":"تبلیغ‌ها به نوبت بروند (هر گروه نوبت خودش) یا تصادفی","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ تکرار","name_en":null,"category":"تبلیغات","args":"روشن|خاموش","description_fa":"روشن: حتی وقتی تبلیغ قبلی هنوز پایین گروه است دوباره برود (پیش‌فرض خاموش)","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"پنل تبلیغ","name_en":null,"category":"تبلیغات","args":"","description_fa":"پنل دکمه‌ای: تبلیغ‌ها، مقصدها، فاصله‌ی هر گروه، ترتیب و ایمنی","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ الان","name_en":null,"category":"تبلیغات","args":"[شماره]","description_fa":"همین حالا به گروه‌های آماده (ضد اسپم مثل همیشه)","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ نمایش","name_en":null,"category":"تبلیغات","args":"[شماره]","description_fa":"تبلیغ‌ها به پیام‌های ذخیره‌شده، همان‌طور که می‌روند","dangerous":false,"source_shot":"shot-4-10"},{"name_fa":"تبلیغ افزودن","name_en":null,"category":"تبلیغات","args":"","description_fa":"همین گروه/کانال به مقصدها اضافه شود","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ تاپیک","name_en":null,"category":"تبلیغات","args":"","description_fa":"در گروه تاپیک‌دار: تاپیک تبلیغ دوباره در ربات پرسیده شود","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ ساعت","name_en":null,"category":"تبلیغات","args":"<از> تا <تا>|همیشه","description_fa":"تبلیغ فقط در این ساعت‌ها (به وقت تهران)؛ مثلاً «تبلیغ ساعت ۹ تا ۲۳»","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ حذف","name_en":null,"category":"تبلیغات","args":"[شماره]","description_fa":"حذف همین چت یا شماره‌ای از «تبلیغ لیست»","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"پاکسازی لیست تبلیغ","name_en":null,"category":"تبلیغات","args":"[تایید]","description_fa":"همه‌ی مقصدها برداشته شوند (با تأیید)","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ لیست","name_en":null,"category":"تبلیغات","args":"","description_fa":"مقصدهای تبلیغ","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ فاصله","name_en":null,"category":"تبلیغات","args":"[گروه] <عدد> [دقیقه|ساعت]","description_fa":"هر گروه هر چند وقت یک بار (حداقل ۱ ساعت، پیش‌فرض ۵ دقیقه): «… ۳ ساعت» برای همه، «… گروه ۴ ساعت» فقط همین گروه، «… گروه پیش‌فرض» برگشت به فاصله‌ی همه","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ حالت","name_en":null,"category":"تبلیغات","args":"فوروارد|کپی","description_fa":"فوروارد با نام منبع یا کپی بدون نام","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ پاکسازی","name_en":null,"category":"تبلیغات","args":"روشن|خاموش","description_fa":"قبل از ارسال جدید، تبلیغ قبلی در همان گروه پاک شود","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ","name_en":null,"category":"تبلیغات","args":"روشن|خاموش","description_fa":"شروع یا توقف ارسال خودکار","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"تبلیغ آمار","name_en":null,"category":"تبلیغات","args":"","description_fa":"آمار ارسال تبلیغ","dangerous":false,"source_shot":"shot-4-11"},{"name_fa":"سین خودکار کانال","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"پست‌های کانال‌هایی که عضوید خودکار خوانده شوند","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"تگ همه","name_en":null,"category":"قابلیت‌های پرخطر","args":"[متن]","description_fa":"⛔ خطرناک: همه‌ی اعضای گروهی که ادمینش هستید منشن می‌شوند (۵ نفر در هر پیام، حداکثر ۲۰۰، آهسته)","dangerous":true,"source_shot":"shot-4-12"},{"name_fa":"اخراج همه","name_en":null,"category":"قابلیت‌های پرخطر","args":"[تایید]","description_fa":"⛔ خطرناک: همه‌ی اعضا (جز ادمین‌ها) از گروهی که ادمینش هستید بیرون می‌روند (با تأیید، هر بار ۵۰۰)","dangerous":true,"source_shot":"shot-4-12"},{"name_fa":"آنلاین دائم","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"همیشه آنلاین دیده شوید","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"سین خودکار پیوی","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"پیام‌های پیوی خودکار خوانده (سین) شوند","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"سین خودکار گروه","name_en":null,"category":"حالت و خودکارها","args":"روشن|خاموش","description_fa":"گروه‌ها خودکار خوانده شوند","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"حالت فیک","name_en":null,"category":"حالت و خودکارها","args":"تایپ|ویس|ویدیو|ویدیومسیج|عکس|بازی|ا…","description_fa":"وقتی پیام می‌آید «در حال نوشتن…» و… نشان داده شود","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"تبلیغ پیشرفته","name_en":null,"category":"تبلیغات","args":"روشن|خاموش","description_fa":"فاصله تا ۵ دقیقه، سقف روزانه ۱۰۰۰، تا ۲۰۰ مقصد، بدون صبر ۲۴ ساعته","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"تبلیغ همه گروه‌ها","name_en":null,"category":"تبلیغات","args":"روشن|خاموش","description_fa":"همه‌ی گروه‌های عضو هم مقصد تبلیغ (نیاز به تبلیغ پیشرفته)","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"عضویت اجباری","name_en":null,"category":"تبلیغات","args":"@کانال|خاموش","description_fa":"غریبه‌ها تا عضو کانال‌های شما نشوند در پیوی پیام نمی‌دهند (تا ۵ کانال)","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"لیست عضویت اجباری","name_en":null,"category":"تبلیغات","args":"","description_fa":"کانال‌ها","dangerous":false,"source_shot":"shot-4-12"},{"name_fa":"حذف عضویت اجباری","name_en":null,"category":"تبلیغات","args":"@کانال|شماره","description_fa":"برداشتن یک کانال","dangerous":false,"source_shot":"shot-4-13"},{"name_fa":"پاکسازی لیست عضویت اجباری","name_en":null,"category":"تبلیغات","args":"","description_fa":"همه‌ی کانال‌ها برداشته و خاموش","dangerous":false,"source_shot":"shot-4-13"},{"name_fa":"پیوی تبلیغ تنظیم","name_en":null,"category":"تبلیغات","args":"","description_fa":"روی یک پیام متنی ریپلای کنید تا متن اطلاع‌رسانی پیوی شود","dangerous":false,"source_shot":"shot-4-13"},{"name_fa":"پیوی تبلیغ ارسال","name_en":null,"category":"تبلیغات","args":"مخاطبین|پیوی‌ها|همه","description_fa":"به مخاطب‌ها و/یا کسانی که با شما چت داشته‌اند، با دکمه‌ی «دیگر نفرست»","dangerous":false,"source_shot":"shot-4-13"},{"name_fa":"پیوی تبلیغ توقف","name_en":null,"category":"تبلیغات","args":"","description_fa":"توقف ارسال پیوی","dangerous":false,"source_shot":"shot-4-13"},{"name_fa":"ذخیره یک‌بارمصرف","name_en":null,"category":"قابلیت‌های پرخطر","args":"روشن|خاموش","description_fa":"⛔ خطرناک: عکس/فیلم یک‌بارمصرف پیوی خودکار در پیام‌های ذخیره‌شده نگه داشته شود","dangerous":true,"source_shot":"shot-4-13"},{"name_fa":"ذخیره محتوا","name_en":null,"category":"قابلیت‌های پرخطر","args":"","description_fa":"⛔ خطرناک: ریپلای روی پیام یک‌بارمصرف یا قفل‌دار تا در پیام‌های ذخیره‌شده بماند","dangerous":true,"source_shot":"shot-4-13"}];
+/* surface per command, parallel to COMMANDS (spec/surface-map.json):
+   bot = typed in @Chat_Checker_Robot · in_chat = typed in that DM/group · both */
+const SURFACES=["bot", "bot", "bot", "bot", "both", "both", "both", "bot", "both", "in_chat", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "bot", "bot", "bot", "in_chat", "bot", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "in_chat", "in_chat", "bot", "bot", "in_chat", "in_chat", "bot", "in_chat", "both", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "both", "bot", "bot", "both", "both", "bot", "bot", "in_chat", "in_chat", "in_chat", "in_chat", "both", "both", "bot", "bot", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "both", "in_chat", "both", "bot", "both", "in_chat", "both", "both", "bot", "in_chat", "bot", "both", "bot", "bot", "bot", "in_chat", "both", "both", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "both", "both", "bot", "both", "bot", "bot", "both", "bot", "bot", "bot", "bot", "in_chat", "bot", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "bot", "bot", "bot", "both", "both", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "both", "both", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "bot", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "both", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "bot", "bot", "bot", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "in_chat", "bot", "bot", "bot", "both", "bot", "bot", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "bot", "bot", "in_chat", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "in_chat", "bot", "both", "bot", "bot", "both", "bot", "bot", "bot", "bot", "bot", "in_chat", "in_chat", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "bot", "in_chat", "bot", "bot", "bot", "in_chat"];
+COMMANDS.forEach((c,i)=>c.surface=SURFACES[i]||'bot');
+const CATS=['همه',...new Set(COMMANDS.map(c=>c.category))];
+const CAT_ICONS={'همه':'grid','راهنما و سیستم':'info','ساعت':'clock','پروفایل':'pencil'};
+$('#catChips').innerHTML=CATS.map(c=>
+ `<button class="chip ${c==='همه'?'sel':''}" data-cat="${esc(c)}">${ic(CAT_ICONS[c]||'terminal')}${esc(c)}</button>`).join('');
+$$('#catChips .chip').forEach(b=>b.onclick=()=>{cat=b.dataset.cat;
+ $$('#catChips .chip').forEach(x=>x.classList.toggle('sel',x===b));renderCommands()});
+$('#cmdSearch').oninput=e=>{query=e.target.value.trim();renderCommands()};
+$$('#langSeg button').forEach(b=>b.onclick=()=>{lang=b.dataset.lang;
+ $$('#langSeg button').forEach(x=>x.classList.toggle('sel',x===b));
+ if(lang==='en')toast('نام انگلیسی دستورها هنوز ثبت نشده؛ فارسی نشان داده می‌شود');
+ renderCommands()});
+let confirmName=null; /* dangerous command awaiting inline confirm */
+function renderCommands(){
+ const q=query.toLowerCase();
+ const list=COMMANDS.filter(c=>(cat==='همه'||c.category===cat)&&(!q||
+  ((c.name_fa||'')+' '+(c.args||'')+' '+(c.description_fa||'')+' '+c.category).toLowerCase().includes(q)));
+ $('#cmdCount').textContent=faNum(list.length)+' دستور · برای کپی روی هر کدام بزنید';
+ $('#cmdList').innerHTML=list.length?list.map(c=>{
+  if(!c.name_fa)return `<div class="cmd blank"><div class="grow">
+    <div class="desc">${esc(c.note||'')}</div></div></div>`;
+  const name=(lang==='en'&&c.name_en)?c.name_en:c.name_fa;
+  const badge=c.surface!=='bot'?'<span class="badge">در همان چت زده می‌شود</span>':'';
+  const run=c.surface!=='in_chat'
+   ?(confirmName===c.name_fa
+     ?`<span class="confirm">مطمئنی؟<button class="yes" data-confirm="${esc(c.name_fa)}">تایید</button><button class="no" data-cancel="1">لغو</button></span>`
+     :`<button class="run" data-run="${esc(c.name_fa)}">اجرا در ربات</button>`)
+   :'';
+  return `<div class="cmd ${c.dangerous?'danger':''}" data-name="${esc(c.name_fa)}">
+   <div class="grow"><span class="pill"><b>${esc(name)}</b>${c.args?` <span class="args">${esc(c.args)}</span>`:''}</span>
+   <div class="desc">${esc(c.description_fa||'')}</div></div>
+   <div class="acts">${run}${badge}</div>
+   <button class="copy" data-copy="${esc(c.name_fa)}" aria-label="کپی">${ic('copy')}</button></div>`;
+ }).join(''):'<div class="empty">دستوری پیدا نشد</div>';
+ $$('#cmdList [data-run]').forEach(b=>b.onclick=e=>{e.stopPropagation();
+  const c=COMMANDS.find(x=>x.name_fa===b.dataset.run);
+  if(c.dangerous){confirmName=c.name_fa;renderCommands();haptic();return}
+  runCommand(c)});
+ $$('#cmdList [data-confirm]').forEach(b=>b.onclick=e=>{e.stopPropagation();
+  const c=COMMANDS.find(x=>x.name_fa===b.dataset.confirm);
+  confirmName=null;renderCommands();runCommand(c,true)});
+ $$('#cmdList [data-cancel]').forEach(b=>b.onclick=e=>{e.stopPropagation();
+  confirmName=null;renderCommands()});
+ $$('#cmdList .cmd[data-name]').forEach(card=>card.onclick=async()=>{
+  const c=COMMANDS.find(x=>x.name_fa===card.dataset.name);
+  const text=c.name_fa+(c.args?' '+c.args:'');
+  try{await navigator.clipboard.writeText(text);toast('کپی شد: '+text)}
+  catch(e){toast(text)}});
+}
+
+/* ============ بیشتر ============ */
+const MORE=[
+ ['ticket','کد فعال‌سازی',''],['cart','خرید و تمدید',''],['robot','دستیار هوشمند',''],
+ ['headset','پشتیبانی',''],['key','ورود دوباره (نشست تازه)',''],
+ ['exit','قطع اتصال سلف','red']];
+$('#moreMenu').innerHTML=MORE.map(([i,lab,cls])=>
+ `<button class="menurow ${cls}" data-more="${lab}"><span class="rowic">${ic(i)}</span>
+  <span class="grow">${lab}</span><span class="chev">‹</span></button>`).join('');
+$('#refShare').innerHTML=ic('share')+'ارسال برای دوستان';
+$$('#moreMenu .menurow').forEach(b=>b.onclick=async()=>{
+ const lab=b.dataset.more;
+ if(lab==='دستیار هوشمند')return $('#assistantBtn').onclick();
+ if(lab==='قطع اتصال سلف'){
+  try{await api('./api/self/command','POST',{type:'disconnect'});toast('قطع اتصال در صف قرار گرفت')}
+  catch(e){toast(S.demo?'حالت نمایشی — اجرا نشد':'خطا: '+e.message)}return}
+ toast(lab+' از داخل ربات انجام می‌شود')});
+$('#refCopy').onclick=async()=>{const v=$('#refLink').value;
+ if(!v)return toast('لینک دعوت در حالت نمایشی نیست');
+ try{await navigator.clipboard.writeText(v);toast('کپی شد')}catch(e){toast(v)}};
+$('#refShare').onclick=()=>toast('ارسال برای دوستان از داخل ربات انجام می‌شود');
+
+/* ============ render dynamic state ============ */
+function renderDynamic(){
+ const st=S.settings;
+ $('#masterSwitch').classList.toggle('on',!!st.master);
+ $('#statusTitle').textContent=st.master?'آنلاین و فعال':'سلف خاموش است';
+ $('#statusSub').textContent=st.master?'سلف روی اکانت شما کار می‌کند'
+  :'کلید اصلی خاموش است؛ فقط دستور «سلف روشن» جواب می‌دهد';
+ $('#pendingLine').classList.toggle('show',S.version>S.applied_version&&!S.demo);
+ $$('#quickGrid .qt').forEach(b=>{const on=!!st[b.dataset.q];
+  b.classList.toggle('on',on);b.querySelector('.qstate').textContent=on?'روشن':'خاموش'});
+ $$('#settingsRoot [data-sw]').forEach(b=>b.classList.toggle('on',!!st[b.dataset.sw]));
+ $$('#settingsRoot [data-font]').forEach(b=>b.classList.toggle('sel',b.dataset.font===st.clock_font));
+ const fc=$('[data-fontcur]');if(fc)fc.textContent=st.clock_font;
+ $$('#settingsRoot [data-seg]').forEach(b=>b.classList.toggle('sel',Number(b.dataset.seg)===st.clock_interval_min));
+ $$('#settingsRoot [data-chip]').forEach(b=>b.classList.toggle('sel',b.dataset.chip===st.text_mode));
+ $$('#settingsRoot [data-mchip]').forEach(b=>b.classList.toggle('sel',st.price_sources.includes(b.dataset.mchip)));
+ if(allBtn)allBtn.classList.toggle('sel',st.price_sources.length===PRICE_SOURCES.length);
+ const ro=$('[data-ro]');if(ro)ro.textContent=st.bio_template;
+ $('#clockNameState').textContent=st.clock_name?'ساعت اسم روشن است':'ساعت اسم خاموش است';
+ const p=S.profile;
+ $('#hiName').textContent='سلام'+(p&&p.name?'، '+p.name:'');
+ $('#avatarLetter').textContent=(p&&p.name)?p.name.trim()[0]:'✦';
+ $('#profileSub').textContent=p?[(p.phone_masked||''),(p.username?'@'+p.username:'')].filter(Boolean).join(' · ')||'—':'—';
+ $('#onlineDot').style.background=(S.online||st.master)?'var(--green)':'#5c464a';
+ const sub=S.subscription;
+ if(sub){$('#ringNum').textContent=faNum(sub.hours_left??'—');
+  $('#ringLabel').textContent=sub.label||'تست رایگان';
+  $('#ringUntil').textContent='تا '+(sub.until||'—')}
+ tickClock();
+}
+function renderAll(){renderDynamic();renderCommands()}
+
+/* boot: hash tab (#settings/#commands/#more) for review; re-extract initData late */
+const startTab=(location.hash||'').replace('#','');
+showTab(TABS.some(t=>t[0]===startTab)?startTab:'home');
+renderAll();
+(async()=>{for(let i=0;i<6&&!initData;i++){await new Promise(r=>setTimeout(r,250));
+ initData=(tg&&tg.initData)||hashInitData()||storedInitData()||''}
+ loadState()})();
+</script>
+</body>
+</html>
