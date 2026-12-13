@@ -8024,6 +8024,7 @@ async def _groq_transcribe(audio_path, language=None):
     """
     key = getattr(cfg, "GROQ_API_KEY", None)
     if not key:
+        print("[subs] GROQ_API_KEY نیست — Whisper رد شد", flush=True)
         return None
     import aiohttp
     try:
@@ -8050,10 +8051,71 @@ async def _groq_transcribe(audio_path, language=None):
         if status != 200:
             print(f"[subs] Whisper خطا (status={status}): {data}", flush=True)
             return None
-        return data.get("segments") or []
+        segs = data.get("segments") or []
+        if not segs and (data.get("text") or "").strip():
+            segs = [{"text": data["text"]}]
+        print(f"[subs] Whisper ok lang={language} segs={len(segs)} "
+              f"text={(data.get('text') or '')[:160]!r}", flush=True)
+        return segs
     except Exception as e:
         print(f"[subs] Whisper ناموفق: {type(e).__name__}: {e}", flush=True)
         return None
+
+
+async def _gemini_transcribe(audio_path):
+    """فالبک رونویسی با Gemini وقتی Whisper/Groq متن usable نمی‌ده.
+    تست زنده‌ی ۲۰۲۶-۱۲-۱۳: لِین رونویسی بی‌صدا خالی برگشت و کوئری
+    فارسی ساخته نشد؛ یه موتور دوم باید باشه و همه‌چیز لاگ بشه."""
+    key = os.environ.get("GEMINI_API_KEY") or ""
+    if not key:
+        print("[fullaudio] GEMINI_API_KEY نیست — فالبک رونویسی رد شد",
+              flush=True)
+        return ""
+    import aiohttp
+    import base64 as _b64
+    try:
+        with open(audio_path, "rb") as f:
+            raw = f.read()
+        if not raw or len(raw) > 18 * 1024 * 1024:
+            print(f"[fullaudio] Gemini رونویسی رد شد: حجم {len(raw)}",
+                  flush=True)
+            return ""
+        ext = os.path.splitext(audio_path)[1].lower()
+        mime = {".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+                ".ogg": "audio/ogg", ".opus": "audio/ogg",
+                ".wav": "audio/wav", ".webm": "audio/webm"}.get(
+                    ext, "audio/mpeg")
+        body = {"contents": [{"parts": [
+            {"text": "Transcribe the spoken/sung words in this audio "
+                     "exactly as heard, in the original language and "
+                     "script (Persian words in Persian script). "
+                     "Output only the transcript text, nothing else."},
+            {"inline_data": {"mime_type": mime,
+                             "data": _b64.b64encode(raw).decode()}},
+        ]}]}
+        async with aiohttp.ClientSession(trust_env=True) as sess:
+            async with sess.post(
+                "https://generativelanguage.googleapis.com/v1beta/"
+                "models/gemini-flash-latest:generateContent",
+                json=body, headers={"x-goog-api-key": key},
+                timeout=aiohttp.ClientTimeout(total=120),
+            ) as resp:
+                status = resp.status
+                data = await resp.json()
+        if status != 200:
+            print(f"[fullaudio] Gemini رونویسی خطا status={status}: "
+                  f"{str(data)[:200]}", flush=True)
+            return ""
+        parts = (((data.get("candidates") or [{}])[0].get("content")
+                  or {}).get("parts") or [])
+        text = " ".join(p.get("text") or "" for p in parts).strip()
+        print(f"[fullaudio] Gemini رونویسی ok text={text[:160]!r}",
+              flush=True)
+        return text
+    except Exception as e:
+        print(f"[fullaudio] Gemini رونویسی ناموفق: "
+              f"{type(e).__name__}: {e}", flush=True)
+        return ""
 
 
 def _get_hf_token():
@@ -8735,13 +8797,17 @@ def _fullaudio_transcript_queries(text):
         if s and s not in out:
             out.append(s)
 
-    if len(words) <= 9:
-        _add(words)
+    # تکه‌ی کوتاه اول: کوئری بلندِ کل متن («... میم») منبع رو
+    # نمیاره، تکه‌ی ۴کلمه‌ای میاره (تست ۲۰۲۶-۱۲-۱۳: «سلطان
+    # قلبم تو هستی میم» منبع نهم بود، نسخه‌ی ۹کلمه‌ای اصلاً
+    # نبود). متن کامل آخر صف.
     n = len(words)
     for start in (0, max(0, n // 2 - 2), max(0, n - 4)):
         _add(words[start:start + 4])
     if n >= 6:
         _add(words[:6])
+    if len(words) <= 9:
+        _add(words)
     return out[:4]
 
 
@@ -8836,7 +8902,9 @@ async def _fullaudio_search_all(queries):
         n["variant_pos"] = variant_pos
         entries[k] = n
 
-    for _qidx, q in enumerate((queries or [])[:8]):
+    for _qidx, q in enumerate((queries or [])[:10]):
+        _before = len(entries)
+        print(f"[fullaudio] جستجو {_qidx}: {q!r}", flush=True)
         # عبارت‌های «میم/کاور» فقط یوتیوب: منبع میم اونجاست و
         # گشتنشون توی ساندکلاد/تیک‌تاک/وب فقط وقت می‌گیره.
         _variant = q.endswith((" میم", " کاور"))
@@ -8867,6 +8935,8 @@ async def _fullaudio_search_all(queries):
                 _add(e, "youtube", variant=True,
                      variant_pos=_qidx * 20 + _pos)
         if _variant:
+            print(f"[fullaudio] جستجو {_qidx} نتیجه‌ی تازه: "
+                  f"{len(entries) - _before}", flush=True)
             continue
         # ساندکلاد (کاملاً صوتی)
         for e in await _fullaudio_scsearch(q, 10):
@@ -8874,6 +8944,8 @@ async def _fullaudio_search_all(queries):
         # تیک‌تاک — صدای خودِ پست‌ها (میم‌ها اونجا کامل‌ترن)
         for e in await asyncio.to_thread(_fullaudio_tiktok_search_sync, q):
             _add(e, "tiktok")
+        print(f"[fullaudio] جستجو {_qidx} نتیجه‌ی تازه: "
+              f"{len(entries) - _before}", flush=True)
     # وب — فقط دو عبارت اول، برای اینکه بی‌نهایت طول نکشه
     for q in (queries or [])[:2]:
         for e in await asyncio.to_thread(_fullaudio_web_harvest_sync, q):
@@ -8920,7 +8992,17 @@ async def _fullaudio_pick_best(entries, vref):
             return (1, -e.get("audio_rank", 1))
         return (2, -e.get("audio_rank", 1))
     cands.sort(key=_verify_key)
-    for e in cands[:24]:
+    print(f"[fullaudio] وریفای: {min(len(cands), 24)} از {len(cands)} "
+          f"کاندیدا، اولی‌ها: "
+          f"{[c.get('title') for c in cands[:6]]!r}", flush=True)
+    for _ci, e in enumerate(cands[:24]):
+        # منبع دقیقِ میم/کاور پیدا شد (sim≥0.95) و کاندیداهای
+        # میم/کاور تموم شدن — بقیه فقط وقت می‌گیرن.
+        if (scored and max(s for _e, s in scored) >= 0.95
+                and not e.get("variant")):
+            print("[fullaudio] منبع دقیق پیدا شد — وریفای بقیه "
+                  "رد شد", flush=True)
+            break
         url = e.get("url")
         if not url:
             continue
@@ -8931,8 +9013,11 @@ async def _fullaudio_pick_best(entries, vref):
             # پرهام ۲۰۲۶-۱۲-۱۳: مسیر پروکسی به یوتیوب connection
             # reset می‌داد و هر کاندیدا ~۳۱ ثانیه با ریترای می‌مرد؛
             # ریترای وریفای سقف داره و مسیر مستقیم فالبکه.
-            for _direct, use_cookies in ((False, False), (True, False),
-                                         (False, True), (True, True)):
+            # مستقیم اول: لاگ زنده‌ی ۲۰۲۶-۱۲-۱۳ نشون داد مسیر
+            # پروکسی برای هر کاندیدا اول reset می‌ده و مستقیم
+            # همون رو می‌گیره؛ پروکسی فقط فالبکه.
+            for _direct, use_cookies in ((True, False), (False, False),
+                                         (True, True), (False, True)):
                 try:
                     opts = dl.ydl_base(use_cookies=use_cookies)
                     if _direct:
@@ -8970,8 +9055,12 @@ async def _fullaudio_pick_best(entries, vref):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     if not scored:
+        print("[fullaudio] هیچ کاندیدایی به آستانه‌ی "
+              f"{_VERIFY_SIM_THRESHOLD} نرسید", flush=True)
         return None
     scored.sort(key=lambda t: ((t[0].get("duration") or 0), t[1]), reverse=True)
+    print(f"[fullaudio] انتخاب: {scored[0][0].get('title')!r} "
+          f"sim={scored[0][1]:.3f}", flush=True)
     return scored[0]
 
 
@@ -9031,20 +9120,12 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         search_query, audd_artist, audd_title, src, confident = await _identify_from_audio_file(
             audio_path, url, on_status=_status, cache_key=url)
 
-        queries = []
-        def _addq(q):
-            q = (q or "").strip()
-            if q and q not in queries:
-                queries.append(q)
-        if search_query:
-            _addq(search_query)
         try:
             _emb = await asyncio.to_thread(_instagram_embed_song_name, url)
         except Exception:
             _emb = None
-        if _emb:
-            _addq(_emb[0])
-        _addq(extract_song_query(inf or {}))
+        _emb_q = _emb[0] if _emb else None
+        _meta_q = extract_song_query(inf or {})
         # کپشن ریلز هیچ‌وقت عبارت جستجو نیست — کپشن معمولاً ربطی به
         # اسم صدا نداره (درس ۲۰۲۶-۱۲-۰۶: کپشن «حیدر بابا استاپ» برای
         # یه دوبله‌ی کمدی آذری بود که کلمه‌ی حیدر بابا اصلاً توی صداش
@@ -9065,16 +9146,44 @@ async def execute_ig_full_audio(update, ctx, url, inf):
         await _status(
             "🎧 دارم حرف‌های خودِ صدا رو هم پیاده می‌کنم تا "
             "اگه اجرای میم/کاور بود از روی خودِ حرفاش پیداش کنم...")
-        for _lang in (None, "fa"):
+        # فارسی اول: کوئری میم/کاور از همین ساخته می‌شه و نباید
+        # زیر سقف جستجو دفن بشه (تست زنده‌ی ۲۰۲۶-۱۲-۱۳: کوئری
+        # تشخیص بیت اول بود و هیچ کوئری فارسی‌ای اجرا نشد).
+        _fa_qs, _auto_qs = [], []
+        for _lang in ("fa", None):
             try:
                 _segs = await _groq_transcribe(audio_path, language=_lang)
-            except Exception:
+            except Exception as _e:
+                print(f"[fullaudio] رونویسی {_lang} خطا: "
+                      f"{type(_e).__name__}: {_e}", flush=True)
                 _segs = None
-            if _segs:
-                _txt = " ".join(
-                    (s.get("text") or "") for s in _segs).strip()
-                for _q in _fullaudio_transcript_queries(_txt):
-                    _addq(_q)
+            _txt = " ".join(
+                (s.get("text") or "") for s in (_segs or [])).strip()
+            print(f"[fullaudio] رونویسی lang={_lang} "
+                  f"text={_txt[:160]!r}", flush=True)
+            (_fa_qs if _lang == "fa" else _auto_qs).extend(
+                _fullaudio_transcript_queries(_txt))
+        if not _fa_qs:
+            # Whisper متن فارسی usable نداد — موتور دوم.
+            _gtxt = await _gemini_transcribe(audio_path)
+            _fa_qs.extend(_fullaudio_transcript_queries(_gtxt))
+        # ترتیب: اولین تکه‌ی فارسی (+میم/کاورش) اول، بعد اسم
+        # تشخیصی، بعد بقیه‌ی تکه‌ها — همه داخل سقف جستجو.
+        queries = []
+        def _addq(q):
+            q = (q or "").strip()
+            if q and q not in queries:
+                queries.append(q)
+        if _fa_qs:
+            _addq(_fa_qs[0])
+        _addq(search_query)
+        for _q in _fa_qs[1:]:
+            _addq(_q)
+        for _q in _auto_qs:
+            _addq(_q)
+        _addq(_emb_q)
+        _addq(_meta_q)
+        print(f"[fullaudio] کوئری‌ها: {queries!r}", flush=True)
         if not queries:
             try:
                 await wait_msg.delete()
