@@ -9249,11 +9249,20 @@ async def execute_ig_full_audio(update, ctx, url, inf):
             # ممکنه فقط «موسیقی» بگه یا پرامپت رو تکرار کنه
             # (تست زنده‌ی ۲۰۲۶-۱۲-۱۳ هر دو دیده شد)؛ اولی که
             # متن واقعی داد برنده‌ست.
-            for _vi, _vf in enumerate((
-                    "atempo=0.85,highpass=f=250,lowpass=f=3800,loudnorm",
-                    "highpass=f=250,lowpass=f=3800,loudnorm",
-                    "pan=mono|c0=0.5*c0+0.5*c1,highpass=f=250,"
-                    "lowpass=f=3800,loudnorm")):
+            for _vi, (_vf, _vp) in enumerate((
+                    ("atempo=0.85,highpass=f=250,lowpass=f=3800,"
+                     "loudnorm", "متن آهنگ فارسی، خواننده می‌خواند:"),
+                    ("highpass=f=250,lowpass=f=3800,loudnorm",
+                     "متن آهنگ فارسی، خواننده می‌خواند:"),
+                    ("pan=mono|c0=0.5*c0+0.5*c1,highpass=f=250,"
+                     "lowpass=f=3800,loudnorm",
+                     "متن آهنگ فارسی، خواننده می‌خواند:"),
+                    ("atempo=0.9,highpass=f=200,lowpass=f=4500,"
+                     "loudnorm", None),
+                    ("atempo=0.8,highpass=f=300,lowpass=f=3400,"
+                     "loudnorm", "ترانه‌ی فارسی:"),
+                    ("atempo=0.85,highpass=f=250,lowpass=f=3800,"
+                     "loudnorm", None))):
                 if _fa_qs:
                     break
                 try:
@@ -9268,8 +9277,7 @@ async def execute_ig_full_audio(update, ctx, url, inf):
                             and os.path.getsize(_proc) > 1000):
                         continue
                     _segs = await _groq_transcribe(
-                        _proc, language="fa",
-                        prompt="متن آهنگ فارسی، خواننده می‌خواند:")
+                        _proc, language="fa", prompt=_vp)
                     _txt = " ".join(
                         (s.get("text") or "")
                         for s in (_segs or [])).strip()
