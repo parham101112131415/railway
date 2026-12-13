@@ -8844,6 +8844,7 @@ def _fullaudio_transcript_queries(text):
     اگه کوتاه باشه. وقتی موتورهای تشخیص اسم آهنگ رو نمی‌دونن، این
     تنها راهه — با خودِ حرف‌هایی که توی صدا زده می‌شه می‌گردیم."""
     t = re.sub(r"[^\w\s\u0600-\u06FF]", " ", text or "", flags=re.UNICODE)
+    t = re.sub(r"[،؛؟«»]", " ", t)
     words = [w for w in t.split() if len(w) > 1]
     if len(words) < 3:
         return []
@@ -9002,7 +9003,11 @@ async def _fullaudio_search_all(queries):
             # عبارت‌های بعدی منبع رو از سقف وریفای بیرون می‌ندازن.
             for _pos, e in enumerate(await _fullaudio_ytsearch(q, 20)):
                 _add(e, "youtube", variant=True,
-                     variant_pos=_qidx * 20 + _pos)
+                     # جایگاه در جستجو مهم‌تر از شماره‌ی کوئریه:
+                     # نتیجه‌ی سومِ کوئری میمِ هشتم (منبع دکتر
+                     # استاپ) نباید پشت ۴۰ نتیجه‌ی کوئری‌های
+                     # میم قبلی بمونه و از سقف وریفای بیرون بیفته.
+                     variant_pos=_pos * 20 + _qidx)
         if _variant:
             print(f"[fullaudio] جستجو {_qidx} نتیجه‌ی تازه: "
                   f"{len(entries) - _before}", flush=True)
