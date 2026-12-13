@@ -8859,13 +8859,20 @@ def _fullaudio_transcript_queries(text):
     # قلبم تو هستی میم» منبع نهم بود، نسخه‌ی ۹کلمه‌ای اصلاً
     # نبود). متن کامل آخر صف.
     n = len(words)
-    for start in (0, max(0, n // 2 - 2), max(0, n - 4)):
+    _add(words[:4])
+    # کلمه‌ی اول رونویسی آهنگ اغلب خراب درمیاد («باره قلبم تو
+    # هستی» به‌جای «سلطان قلبم تو هستی») و کوئری رو می‌کشه؛
+    # تکه‌ی ۳کلمه‌ایِ بدون کلمه‌ی اول همون‌جا دوم صف میاد
+    # (تست ۲۰۲۶-۱۲-۱۳: «قلبم تو هستی میم» منبع سوم بود).
+    if n >= 4:
+        _add(words[1:4])
+    for start in (max(0, n // 2 - 2), max(0, n - 4)):
         _add(words[start:start + 4])
     if n >= 6:
         _add(words[:6])
     if len(words) <= 9:
         _add(words)
-    return out[:4]
+    return out[:5]
 
 
 def _fullaudio_expand_queries(queries):
@@ -9224,7 +9231,33 @@ async def execute_ig_full_audio(update, ctx, url, inf):
             (_fa_qs if _lang == "fa" else _auto_qs).extend(
                 _fullaudio_transcript_queries(_txt))
         if not _fa_qs:
-            # Whisper متن فارسی usable نداد (تست زنده: فقط «موسیقی») —
+            # Whisper روی صدای خام فقط «موسیقی» گفت (تست زنده‌ی
+            # ۲۰۲۶-۱۲-۱۳)؛ صدا رو کند و باند صدای انسان رو جدا
+            # می‌کنیم و دوباره می‌خونیم — محلی همین کار متن
+            # آهنگ رو درآورد.
+            try:
+                _proc = audio_path + ".voc.mp3"
+                _pr = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-y", "-v", "error", "-i", audio_path,
+                    "-af", "atempo=0.85,highpass=f=250,lowpass=f=3800,"
+                           "loudnorm", _proc,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL)
+                await asyncio.wait_for(_pr.wait(), timeout=120)
+                if os.path.exists(_proc) and os.path.getsize(_proc) > 1000:
+                    _segs = await _groq_transcribe(
+                        _proc, language="fa",
+                        prompt="متن آهنگ فارسی، خواننده می‌خواند:")
+                    _txt = " ".join(
+                        (s.get("text") or "")
+                        for s in (_segs or [])).strip()
+                    print(f"[fullaudio] رونویسی صدای پردازش‌شده "
+                          f"text={_txt[:160]!r}", flush=True)
+                    _fa_qs.extend(_fullaudio_transcript_queries(_txt))
+            except Exception as _e:
+                print(f"[fullaudio] رونویسی پردازش‌شده خطا: "
+                      f"{type(_e).__name__}: {_e}", flush=True)
+        if not _fa_qs:
             # موتور دوم و سوم: OpenRouter، بعد Gemini مستقیم.
             _otxt = await _openrouter_transcribe(audio_path)
             _fa_qs.extend(_fullaudio_transcript_queries(_otxt))
