@@ -208,6 +208,45 @@ async def bot_tests():
     assert not await expect_stop(bot.join_gate(msg_update(OUTSIDER, bot.BTN_SEND), ctx))
     MEMBERS.discard(OUTSIDER)
 
+    # --- transient network error: retried, NO misleading admin warning
+    # (2026-12-14: one httpx.ConnectError warned both owners to admin the
+    # bot in @noidPlay while it already was admin)
+    from telegram.error import BadRequest, NetworkError
+    ctx = fake_ctx()
+    flaky = {"n": 0}
+    real_gcm = ctx.bot.get_chat_member
+
+    async def flaky_gcm(chat, user_id):
+        flaky["n"] += 1
+        if flaky["n"] < 3:
+            raise NetworkError("httpx.ConnectError: ")
+        return await real_gcm(chat, user_id)
+
+    ctx.bot.get_chat_member = flaky_gcm
+    assert await bot.missing_channels(ctx, MEMBER, fresh=True) == []
+    assert flaky["n"] == 3 and ctx.bot.sent == [], (flaky, ctx.bot.sent)
+
+    # network down for good: fail open, still no admin warning
+    ctx = fake_ctx()
+
+    async def dead_gcm(chat, user_id):
+        raise NetworkError("httpx.ConnectError: ")
+
+    ctx.bot.get_chat_member = dead_gcm
+    assert await bot.missing_channels(ctx, OUTSIDER, fresh=True) == []
+    assert ctx.bot.sent == [], ctx.bot.sent
+
+    # real Telegram refusal (chat not found / bot not admin): warn owners
+    ctx = fake_ctx()
+
+    async def refused_gcm(chat, user_id):
+        raise BadRequest("Chat not found")
+
+    ctx.bot.get_chat_member = refused_gcm
+    assert await bot.missing_channels(ctx, OUTSIDER, fresh=True) == []
+    warned = [s for s in ctx.bot.sent if "ادمین" in s[1]]
+    assert len(warned) == 2, ctx.bot.sent
+
 
 asyncio.run(bot_tests())
 print("bot gate OK")

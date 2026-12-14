@@ -302,27 +302,34 @@ def required_channels() -> list:
 
 def _chat_member_status(chat: str, uid: int):
     """(is_member, had_error). Fail-open: any Bot API/network error counts
-    as member (bot-not-admin case), mirroring the bot's behavior."""
-    try:
-        _ca = "/run/hatch/egress-tls/ca-bundle.pem"
-        _ctx = (_ssl.create_default_context(cafile=_ca)
-                if os.path.exists(_ca) else None)
-        qs = _urlparse.urlencode({"chat_id": chat, "user_id": uid})
-        req = _urlreq.Request(
-            f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember?{qs}")
-        with _urlreq.urlopen(req, timeout=6, context=_ctx) as r:
-            data = _json.loads(r.read().decode())
-        if not data.get("ok"):
+    as member (bot-not-admin case), mirroring the bot's behavior. Network
+    errors get one retry first — a single transient ConnectError on
+    2026-12-14 briefly opened the gate (and sent a misleading owner
+    warning from the bot side)."""
+    for attempt in range(2):
+        try:
+            _ca = "/run/hatch/egress-tls/ca-bundle.pem"
+            _ctx = (_ssl.create_default_context(cafile=_ca)
+                    if os.path.exists(_ca) else None)
+            qs = _urlparse.urlencode({"chat_id": chat, "user_id": uid})
+            req = _urlreq.Request(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/getChatMember?{qs}")
+            with _urlreq.urlopen(req, timeout=6, context=_ctx) as r:
+                data = _json.loads(r.read().decode())
+            if not data.get("ok"):
+                return True, True
+            m = data.get("result") or {}
+            status = m.get("status")
+            if status in ("member", "administrator", "creator"):
+                return True, False
+            if status == "restricted" and m.get("is_member"):
+                return True, False
+            return False, False
+        except Exception:
+            if attempt == 0:
+                _time.sleep(0.6)
+                continue
             return True, True
-        m = data.get("result") or {}
-        status = m.get("status")
-        if status in ("member", "administrator", "creator"):
-            return True, False
-        if status == "restricted" and m.get("is_member"):
-            return True, False
-        return False, False
-    except Exception:
-        return True, True
 
 
 def missing_channels_api(uid: int, fresh: bool = False) -> list:

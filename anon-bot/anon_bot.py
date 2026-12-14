@@ -118,7 +118,8 @@ from telegram import (BotCommand, BotCommandScopeChat, InlineKeyboardButton,
                       InputTextMessageContent, KeyboardButton, MenuButtonWebApp, Poll,
                       ReplyKeyboardMarkup, Update, WebAppInfo)
 from telegram.constants import ChatMemberStatus, ParseMode
-from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
+from telegram.error import (BadRequest, Forbidden, NetworkError, RetryAfter,
+                            TelegramError)
 from telegram.ext import (Application, ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, PicklePersistence,
                           ContextTypes, InlineQueryHandler, MessageHandler,
                           PollAnswerHandler, TypeHandler, filters)
@@ -167,7 +168,7 @@ def _parse_owner_ids() -> list:
     for raw in (os.getenv("OWNER_IDS", ""), str(PARHAM_ID), str(OWNER_ID)):
         for part in raw.split(","):
             part = part.strip()
-            if part.isdigit() and int(part) not in ids:
+            if part.isdigit() and int(part) > 0 and int(part) not in ids:
                 ids.append(int(part))
     return ids
 
@@ -1548,22 +1549,61 @@ async def missing_channels(context: ContextTypes.DEFAULT_TYPE, user_id: int,
     missing = []
     had_error = False
     for ch in channels:
-        try:
-            m = await context.bot.get_chat_member(ch, user_id)
-        except TelegramError as e:
-            had_error = True
-            logging.error("membership check failed for %s: %s", ch, e)
-            wkey = f"warned:{ch}"
-            if time.time() - context.bot_data.get(wkey, 0) > 3600:
-                context.bot_data[wkey] = time.time()
-                for oid in OWNER_IDS_ORDERED:
-                    try:
-                        await context.bot.send_message(
-                            oid,
-                            t(oid, "staff_channel_warn", ch=ch),
-                        )
-                    except TelegramError:
-                        pass
+        m = None
+        # Network blips (httpx.ConnectError & friends, wrapped by PTB as
+        # NetworkError) are transient: retry a couple of times before
+        # failing open, and NEVER send the "make the bot admin" owner
+        # warning for them — that warning is only for real Telegram-side
+        # refusals (chat not found / bot not admin). 2026-12-14 18:57 a
+        # single ConnectError sent that misleading warning to both owners
+        # while the bot WAS admin in @noidPlay.
+        for attempt in range(3):
+            try:
+                m = await context.bot.get_chat_member(ch, user_id)
+                break
+            except (BadRequest, Forbidden) as e:
+                # NOTE: BadRequest subclasses NetworkError in PTB, so this
+                # refusal branch must come before the network-retry branch.
+                had_error = True
+                logging.error("membership check failed for %s: %s: %s",
+                              ch, type(e).__name__, e)
+                wkey = f"warned:{ch}"
+                if time.time() - context.bot_data.get(wkey, 0) > 3600:
+                    context.bot_data[wkey] = time.time()
+                    for oid in OWNER_IDS_ORDERED:
+                        try:
+                            await context.bot.send_message(
+                                oid,
+                                t(oid, "staff_channel_warn", ch=ch),
+                            )
+                        except TelegramError:
+                            pass
+                break
+            except (NetworkError, RetryAfter) as e:
+                if attempt < 2:
+                    wait = min(getattr(e, "retry_after", 0) or 0, 3)
+                    await asyncio.sleep(wait or 0.6 * (attempt + 1))
+                    continue
+                had_error = True
+                logging.error("membership check network-failed for %s: %s: %s",
+                              ch, type(e).__name__, e)
+            except TelegramError as e:
+                had_error = True
+                logging.error("membership check failed for %s: %s: %s",
+                              ch, type(e).__name__, e)
+                wkey = f"warned:{ch}"
+                if time.time() - context.bot_data.get(wkey, 0) > 3600:
+                    context.bot_data[wkey] = time.time()
+                    for oid in OWNER_IDS_ORDERED:
+                        try:
+                            await context.bot.send_message(
+                                oid,
+                                t(oid, "staff_channel_warn", ch=ch),
+                            )
+                        except TelegramError:
+                            pass
+                break
+        if m is None:
             continue
         context.bot_data.pop(f"warned:{ch}", None)
         if m.status in (ChatMemberStatus.MEMBER, ChatMemberStatus.ADMINISTRATOR,
