@@ -1,7 +1,9 @@
 """Per-user access control for bridge_bot.
 
-Owner manages users from inside the bot (/users): add by numeric Telegram ID,
-toggle per-feature permissions, remove. Stored in DATA_DIR/user_access.json.
+Owner manages users from inside the bot (/users): add by user ID (numeric on
+Telegram, opaque string/GUID on Rubika/Bale), toggle per-feature permissions,
+remove. IDs are stored/compared as strings so every platform works the same.
+Stored in DATA_DIR/user_access.json.
 """
 
 import json
@@ -20,12 +22,20 @@ PERM_DEFS = [
     ("dl_audio", "صدا MP3", "🎛 امکانات دانلود"),
     ("dl_clip", "برش ویدیو", "🎛 امکانات دانلود"),
     ("dl_subs", "زیرنویس", "🎛 امکانات دانلود"),
-    ("dl_batch", "دانلود گروهی", "🎛 امکانات دانلود"),
+    ("dl_batch", "دانلود گروهی/پلی‌لیست", "🎛 امکانات دانلود"),
+    ("dl_chapters", "فصل‌های ویدیو", "🎛 امکانات دانلود"),
+    ("dl_compress", "فشرده‌سازی هوشمند", "🎛 امکانات دانلود"),
+    ("queue", "صف و اولویت دانلود", "🎛 امکانات دانلود"),
     # AI
     ("ai_sum", "خلاصه ویدیو", "🤖 هوش مصنوعی"),
     ("ai_q", "پرسش از ویدیو", "🤖 هوش مصنوعی"),
-    # voice
+    # voice / song finding
     ("voice", "تشخیص ویس", "🎤 تشخیص"),
+    ("song_find", "پیدا کردن آهنگ از ویدیو/ریلز", "🎤 تشخیص"),
+    # music module (Spotify/Apple/Deezer/SoundCloud + /music + /settings)
+    ("music", "موزیک (اسپاتیفای/اپل/دیزر/ساندکلاد)", "🎵 موزیک"),
+    # instagram profile dossier
+    ("igpic", "پروفایل اینستا", "📸 اینستاگرام"),
     # share
     ("share", "لینک اشتراک", "🔗 اشتراک"),
     # movie
@@ -33,6 +43,7 @@ PERM_DEFS = [
     # personal
     ("history", "تاریخچه", "📚 شخصی"),
     ("library", "کتابخانه", "📚 شخصی"),
+    ("stats", "آمار", "📚 شخصی"),
 ]
 
 PERMS = {k: v for k, v, _ in PERM_DEFS}
@@ -46,37 +57,52 @@ DL_SITE_PERMS = ("dl_yt", "dl_ig", "dl_tiktok", "dl_other")
 # "dl_any" = any download-site perm; "owner" = owner only.
 _CB_PERM = {
     # generic download flow (after URL authorized)
-    "findsong": "dl_any", "igms": "dl_any", "ms": "dl_any", "lyrics": "dl_any",
-    "q": "dl_any", "qgo": "dl_any", "qmv": "dl_any", "queue": "dl_any",
-    "pl": "dl_any", "prio": "dl_any", "cancel": "dl_any",
-    "dup": "dl_any", "cmp": "dl_any", "open": "dl_any",
-    "ch": "dl_any", "show_chapters": "dl_any",
-    "ig_audio": "dl_any", "ig_video_menu": "dl_any", "audio_toggle": "dl_any",
-    "ig_fullaudio": "dl_any",  # دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» زیر ریلز
-    "vf_find": "voice",  # دکمه‌ی قدیمی روی فایل صوتی/ویدیویی ارسالی
-    "music_search": "dl_any",
-    "songstart": "dl_any",  # دکمه‌ی «⏮ از اول بگیر» — شروع واقعی تشخیص آهنگ
-    "ytfind": "dl_any",  # دکمه‌ی «🎵 پیدا کردن آهنگ» توی منوی یوتیوب
+    "q": "dl_any", "qgo": "dl_any", "open": "dl_any",
+    "ig_video_menu": "dl_any", "audio_toggle": "dl_any",
     "pref": "dl_any",  # بله/خیرِ «قبلاً برای این لینک انتخاب کرده بودی؟»
-    # دکمه‌های هفت‌تایی روی آهنگِ فرستاده‌شده (lyr/tr/lrc/sim = اطلاعاتی)
-    "lyr": "dl_any", "tr": "dl_any", "lrc": "dl_any", "sim": "dl_any",
-    "qt": "dl_any",  # refined below for audio/subs
-    # audio-only / subtitles / clip / batch
+    "dup": "dl_any",  # dup:share refined to "share" in cb_perm()
+    "cancel": "dl_any", "menu": "dl_any",  # لغو — در button() از گیت دسترسی رد می‌شه
+    # song finding from a video/reel (result picks included)
+    "findsong": "song_find", "igms": "song_find", "ig_audio": "song_find",
+    "ig_fullaudio": "song_find",  # دکمه‌ی «🔍 کامل‌ترین نسخه‌ی این صدا» زیر ریلز
+    "ytfind": "song_find",  # دکمه‌ی «🎵 پیدا کردن آهنگ» توی منوی یوتیوب
+    "music_search": "song_find",
+    "songstart": "song_find",  # دکمه‌ی «⏮ از اول بگیر» — شروع واقعی تشخیص آهنگ
+    "ms": ("music", "song_find"),  # انتخاب از لیست: جستجوی متنی یا پیدا کردن آهنگ
+    "vf_find": "voice",  # دکمه‌ی قدیمی روی فایل صوتی/ویدیویی ارسالی
+    # music module (spotify_music.py callbacks)
+    "mq": "music", "mqam": "music", "set": "music", "psim": "music",
+    "mcancel": "music", "mclose": "music",  # لغو/بستن — از گیت رد می‌شن
+    # دکمه‌های زیر آهنگِ فرستاده‌شده: از مسیر موزیک یا از دانلود (ریلز) میان
+    "lyr": ("music", "dl_any"), "tr": ("music", "dl_any"),
+    "lrc": ("music", "dl_any"), "sim": ("music", "dl_any"),
+    "lyrics": ("music", "dl_any"),
+    "nc": ("music", "dl_audio"), "sl": ("music", "dl_audio"),
+    "rq": ("music", "dl_audio"),  # تند/کند/کیفیت دیگه = فایل صوتی تازه
     "bq": "dl_audio", "hq": "dl_audio",
-    "nc": "dl_audio", "sl": "dl_audio", "rq": "dl_audio",  # تند/کند/کیفیت دیگه = فایل صوتی تازه
+    "qt": "dl_any",  # refined below for audio/subs/compress
     "clip": "dl_clip",
     "sub": "dl_subs", "sublang": "dl_subs", "subx": "dl_subs",
     "batch_mode": "dl_batch", "batch_all": "dl_batch", "batch_skip": "dl_batch",
-    "bulk": "dl_batch",
+    "bulk": "dl_batch", "pl": "dl_batch",  # پلی‌لیست = دانلود گروهی
+    "ch": "dl_chapters", "show_chapters": "dl_chapters",
+    "cmp": "dl_compress",
+    "qmv": "queue", "prio": "queue", "queue": "queue",
     # AI
-    "sum": "ai_sum",
+    "sum": "ai_sum", "sumq": "ai_sum",  # sumq:custom refined to ai_q below
     # share
     "sharepick": "share", "shareuses": "share", "shareexp": "share",
-    # movie
+    # movie (ig_movie/mv_retry + movie_bot card callbacks)
     "ig_movie": "movie", "mv_retry": "movie",
+    "similar": "movie", "actors": "movie", "actor": "movie",
+    "director": "movie", "posterhd": "movie", "trailer": "movie",
+    "movie": "movie", "seasons": "movie", "season": "movie", "ep": "movie",
+    "new_search": "movie", "history": "movie",  # کارت فیلم (شخصی = hist)
     # personal
     "hist": "history",
     "lib": "library", "libsrch": "library",
+    # owner-only by design
+    "ua": "owner", "genretry": "owner",
 }
 
 _YT_RE = re.compile(r"(?:youtube\.com|youtu\.be)/", re.I)
@@ -151,35 +177,49 @@ def _save():
         pass
 
 
+def _key(uid):
+    """Normalize any platform user id to its storage key (str), or None.
+
+    Telegram ids arrive as int, Rubika/Bale ids as opaque strings/GUIDs;
+    both must hit the same key space. Numeric strings keep their exact
+    digits (no int round-trip needed — "123" stays "123")."""
+    if uid is None:
+        return None
+    k = str(uid).strip()
+    return k or None
+
+
 def is_owner(uid):
-    try:
-        return uid is not None and int(uid) in OWNER_IDS
-    except Exception:
+    k = _key(uid)
+    if k is None:
         return False
+    return k in {_key(o) for o in OWNER_IDS}
 
 
 def is_managed(uid):
-    try:
-        return str(int(uid)) in _load()["users"]
-    except Exception:
-        return False
+    k = _key(uid)
+    return k is not None and k in _load()["users"]
 
 
 def get_perms(uid):
     if is_owner(uid):
         return set(PERMS)
-    try:
-        u = _load()["users"].get(str(int(uid)))
+    k = _key(uid)
+    if k is not None:
+        u = _load()["users"].get(k)
         if u:
             return set(u.get("perms", ())) & set(PERMS)
-    except Exception:
-        pass
     return set()
 
 
 def has_perm(uid, perm):
+    """perm: a perm key, "dl_any", or a tuple/list of alternatives (any-of)."""
+    if isinstance(perm, (tuple, list, set)):
+        return any(has_perm(uid, p) for p in perm)
     if perm == "dl_any":
         return has_any_dl(uid)
+    if perm == "owner":
+        return is_owner(uid)
     return perm in get_perms(uid)
 
 
@@ -192,7 +232,9 @@ def list_users():
 
 
 def add_user(uid, perms=(), name=""):
-    uid = str(int(uid))
+    uid = _key(uid)
+    if uid is None:
+        return
     users = _load()["users"]
     users[uid] = {
         "perms": sorted(set(perms) & set(PERMS)),
@@ -204,13 +246,14 @@ def add_user(uid, perms=(), name=""):
 
 def remove_user(uid):
     users = _load()["users"]
-    if str(int(uid)) in users:
-        del users[str(int(uid))]
+    k = _key(uid)
+    if k is not None and k in users:
+        del users[k]
         _save()
 
 
 def set_perms(uid, perms):
-    uid = str(int(uid))
+    uid = _key(uid)
     users = _load()["users"]
     if uid in users:
         users[uid]["perms"] = sorted(set(perms) & set(PERMS))
@@ -218,7 +261,7 @@ def set_perms(uid, perms):
 
 
 def toggle_perm(uid, perm):
-    uid = str(int(uid))
+    uid = _key(uid)
     users = _load()["users"]
     if uid in users and perm in PERMS:
         p = set(users[uid].get("perms", ()))
@@ -235,14 +278,19 @@ def toggle_perm(uid, perm):
 def cb_perm(data):
     """Required perm for a callback. 'owner' = owner-only, 'dl_any' = any dl site."""
     data = data or ""
-    # qt:audio -> dl_audio, qt:subs_* -> dl_subs, else dl_any
+    # qt:audio -> dl_audio, qt:subs_* -> dl_subs, qt:compress -> dl_compress
     if data.startswith("qt:"):
         arg = data[3:].split(":", 1)[0]
         if arg == "audio":
             return "dl_audio"
         if arg.startswith("subs"):
             return "dl_subs"
+        if arg == "compress":
+            return "dl_compress"
         return "dl_any"
+    # ساخت لینک از فایل تکراری موجود = همون دسترسی اشتراک
+    if data.startswith("dup:share"):
+        return "share"
     # sumq:custom -> asking a question needs ai_q
     if data.startswith("sumq:"):
         if data.split(":", 1)[1].split(":", 1)[0] == "custom":
@@ -287,9 +335,8 @@ def migrate_limited(limited_ids):
     users = _load()["users"]
     changed = False
     for uid in limited_ids or ():
-        try:
-            key = str(int(uid))
-        except Exception:
+        key = _key(uid)
+        if key is None:
             continue
         if key not in users and not is_owner(uid):
             users[key] = {"perms": ["dl_ig"], "name": "",

@@ -5,21 +5,41 @@
 import os
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+
+# پلتفرم اجرا: telegram (پیش‌فرض) | rubika | bale — آداپتر هر پلتفرم ست می‌کنه.
+# روی لینک اشتراک (t.me / rubika.ir / ble.ir) و نوع آیدی کاربر اثر داره.
+PLATFORM = (os.environ.get("PLATFORM", "telegram") or "telegram").strip().lower()
+# اورراید دستیِ پایه‌ی لینک اشتراک، مثلاً https://example.com یا با جای‌نگهدار:
+# https://example.com/{username}?start={share_id}
+SHARE_LINK_BASE = os.environ.get("SHARE_LINK_BASE", "").strip()
+
+
+def _parse_ids(env_value, default):
+    """آیدی‌ها با کاما جدا می‌شن. تلگرام: عدد (int مثل قبل).
+    روبیکا/بله: آیدی رشته‌ای/GUIDه، پس رشته نگه داشته می‌شه؛
+    آیدی غیرعددی روی تلگرام هم کرش نمی‌کنه و رشته می‌مونه."""
+    if not (env_value or "").strip():
+        return set(default)
+    out = set()
+    for x in env_value.split(","):
+        x = x.strip()
+        if not x:
+            continue
+        if PLATFORM == "telegram" and x.lstrip("-").isdigit():
+            out.add(int(x))
+        else:
+            out.add(x)
+    return out
+
+
 # فقط این آیدی‌ها مجازند (می‌تونی با کاما جدا و در Variables عوض کنی، مثل: 111,222)
-_owner_env = os.environ.get("OWNER_ID", "")
-if _owner_env.strip():
-    OWNER_ID = {int(x) for x in _owner_env.replace(" ", "").split(",") if x}
-else:
-    OWNER_ID = {8055210419, 8905260615}
+OWNER_ID = _parse_ids(os.environ.get("OWNER_ID", ""), {8055210419, 8905260615})
 
 # دسترسی محدود: فقط ریلز اینستا → دانلود مستقیم + دکمه «پیدا کردن آهنگ».
 # بقیه‌ی فیچرها (کیفیت، فیلم‌یاب، لینک‌سازی، ...) براشون قفله.
 # (8905260615 موقتاً اضافه شده که پرهام ببینه راکی چی می‌بینه — بعد تست بردار!)
-_limited_env = os.environ.get("LIMITED_USER_IDS", "")
-if _limited_env.strip():
-    LIMITED_USERS = {int(x) for x in _limited_env.replace(" ", "").split(",") if x}
-else:
-    LIMITED_USERS = {5341492953, 8905260615}
+LIMITED_USERS = _parse_ids(
+    os.environ.get("LIMITED_USER_IDS", ""), {5341492953, 8905260615})
 
 # مسیرها روی کانتینر Railway — پیش‌فرض داخل خود پروژه، همیشه قابل‌نوشتنه
 BASE_DIR = os.environ.get("BOT_BASE", "/app")

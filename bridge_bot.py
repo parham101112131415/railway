@@ -240,8 +240,13 @@ SESS = {}
 _PENDING_HQ = {}  # انتخاب کیفیت آهنگ: key -> Future که هندلر دکمه کاملش می‌کنه
 # ايونت‌هاي لغو دانلود: {cancel_id: asyncio.Event}
 CANCEL_EVENTS = {}
+# نسل لغو هر چت: صف‌ها/بچ‌ها بین جاب‌ها چک می‌کنن تا لغو، جاب‌های بعدی رو هم بکشه
+_CANCEL_GEN = {}
+# چتِ منتظر انتخاب کیفیت آهنگ: key -> chat_id (برای لغو با دکمه‌ی کیبورد)
+_PENDING_HQ_CHAT = {}
 # توقف موقت صف دانلود
 QUEUE_PAUSED = False
+_QUEUE_PAUSED_CHATS = set()  # توقف صف به تفکیک چت (str chat_id)
 QUEUE_PAUSE_EVENT = None  # asyncio.Event set when resume
 
 # کش متن آهنگ: از قبل (وقتی آهنگ پیدا/فرستاده می‌شه) گرفته می‌شه تا دکمه‌ی
@@ -1500,6 +1505,7 @@ def build_chapters_kb(chapters, selected=None):
         f"ادامه با {n} فصل" if n else "⏭ بدون فصل (کل ویدیو / تایم دستی)",
         callback_data="ch:go",
     )])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")])
     return kb
 
 
@@ -1514,6 +1520,7 @@ def build_subs_kb(inf):
         [InlineKeyboardButton(f"🇮🇷 زیرنویس فارسی نرم ({fa_note})", callback_data="subx:fa_soft")],
         [InlineKeyboardButton(f"🔥 زیرنویس فارسی چسبیده روی تصویر ({fa_note})", callback_data="subx:fa_burn")],
         [InlineKeyboardButton("بدون زیرنویس", callback_data="subx:no")],
+        [InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")],
     ]
     if has_en and not has_fa:
         kb.insert(2, [InlineKeyboardButton(
@@ -2239,9 +2246,25 @@ def make_share_id():
     return f"s_{body}"
 
 
+_PLATFORM_BASES = {
+    "telegram": "https://t.me",
+    "rubika": "https://rubika.ir",
+    "bale": "https://ble.ir",
+}
+
+
 def build_share_link(share_id):
-    # فرمت رسمی تلگرام — بدون فاصله و کاراکتر اضافی
-    return f"https://t.me/{BOT_USERNAME}?start={share_id}"
+    # فرمت رسمی — بدون فاصله و کاراکتر اضافی؛ پایه بر اساس پلتفرم (env PLATFORM)
+    # و با SHARE_LINK_BASE قابل اوررایده (با یا بدون جای‌نگهدار {username}/{share_id})
+    base = (os.environ.get("SHARE_LINK_BASE") or "").strip()
+    if base:
+        if "{" in base:
+            return base.format(username=BOT_USERNAME, share_id=share_id,
+                               payload=share_id)
+        return f"{base.rstrip('/')}/{BOT_USERNAME}?start={share_id}"
+    platform = (os.environ.get("PLATFORM") or "telegram").strip().lower()
+    root = _PLATFORM_BASES.get(platform, "https://t.me")
+    return f"{root}/{BOT_USERNAME}?start={share_id}"
 
 
 def create_share(path, title, kind, max_uses, expire_hours, password=None, file_id=None):
@@ -2343,13 +2366,18 @@ async def run_job_queue(update, ctx, jobs):
     """
     if not jobs:
         return
+    chat_id = update.effective_chat.id
+    _gen0 = _CANCEL_GEN.get(str(chat_id), 0)
     n = len(jobs)
     if n == 1:
         await run_single_job(update, ctx, jobs[0])
         return
     for i, job in enumerate(jobs):
-        while QUEUE_PAUSED:
+        while (QUEUE_PAUSED or str(chat_id) in _QUEUE_PAUSED_CHATS) \
+                and _CANCEL_GEN.get(str(chat_id), 0) == _gen0:
             await asyncio.sleep(2)
+        if _CANCEL_GEN.get(str(chat_id), 0) != _gen0:
+            return  # لغو شد — بقیه‌ی صف نمی‌رن
         rem = sum(_job_size_bytes(j) for j in jobs[i + 1 :])
         # اگه حجم معلوم نیست، حداقل با تعداد باقی‌مانده حساب می‌کنیم
         qinfo = {
@@ -2374,7 +2402,7 @@ def consume_share(share_id):
 def owner_only(func):
     async def w(update, ctx, *a, **k):
         uid = update.effective_user.id
-        if uid not in cfg.OWNER_ID:
+        if not ua.is_owner(uid):
             await update.message.reply_text("⛔ فقط مالک دسترسی داره.")
             return
         return await func(update, ctx, *a, **k)
@@ -2571,6 +2599,7 @@ def build_ig_action_kb(batch=False, movie=True):
             "🎯 یک کیفیت برای همه لینک‌ها", callback_data="bulk:menu"
         )])
         kb.append([InlineKeyboardButton("⏭️ رد کردن", callback_data="batch_skip")])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")])
     return kb
 
 
@@ -2620,6 +2649,7 @@ def build_quality_kb(inf, is_audio, selected=None, batch=False):
             InlineKeyboardButton("⏸ توقف صف", callback_data="queue:pause"),
             InlineKeyboardButton("▶️ ادامه صف", callback_data="queue:resume"),
         ])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")])
     return kb, menu
 
 
@@ -2641,6 +2671,7 @@ def _build_playlist_kb(items, selected):
     ])
     n = len(selected)
     kb.append([InlineKeyboardButton(f"ادامه ✅ ({n} ویدیو)", callback_data="pl:go")])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")])
     return kb
 
 
@@ -2665,6 +2696,7 @@ def _build_priority_kb(jobs, order):
     else:
         kb.append([InlineKeyboardButton(f"باقی‌مانده: {len(jobs)-n} — بزن تا اولویت بدی", callback_data="prio:noop")])
     kb.append([InlineKeyboardButton("🔄 ریست ترتیب", callback_data="prio:reset")])
+    kb.append([InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")])
     return kb
 
 
@@ -5725,7 +5757,7 @@ async def help_cmd(update, ctx):
 
 async def start_cmd(update, ctx):
     args = ctx.args or []
-    is_owner = update.effective_user and update.effective_user.id in cfg.OWNER_ID
+    is_owner = update.effective_user and ua.is_owner(update.effective_user.id)
     # لینک اشتراک: /start s_xxxxxxxxxx — برای همه بازه
     if args:
         payload = (args[0] or "").strip()
@@ -5754,9 +5786,11 @@ async def start_cmd(update, ctx):
             await update.message.reply_text(
                 "👋🏻 سلام!\n\n"
                 f"دسترسی‌های تو: {ua.perms_label(_mp)}\n\n"
-                "🎧 بخش موزیک برای همه بازه:\n"
-                "• لینک آهنگ بفرست (اسپاتیفای، اپل موزیک، دیزر، ساندکلاد)\n"
-                "• یا با /music اسم آهنگ رو سرچ کن"
+                + ("🎧 بخش موزیک برات بازه:\n"
+                   "• لینک آهنگ بفرست (اسپاتیفای، اپل موزیک، دیزر، ساندکلاد)\n"
+                   "• یا با /music اسم آهنگ رو سرچ کن"
+                   if "music" in _mp else
+                   "لینک بفرست تا دانلودش کنم 📥")
             )
         else:
             await update.message.reply_text(
@@ -5791,9 +5825,44 @@ async def start_cmd(update, ctx):
     await update.message.reply_text(text, reply_markup=MAIN_REPLY_KB)
 
 
+def _cancel_chat(chat_id):
+    """لغو کامل یک چت: دانلود در حال اجرا + صف/بچ + سشن + موزیک.
+
+    نسل لغو جلو می‌ره تا صف‌هایی که لیست جابشون لوکاله (run_job_queue،
+    کالکشن موزیک) بین جاب‌ها بفهمن و ادامه ندن."""
+    key = str(chat_id)
+    _CANCEL_GEN[key] = _CANCEL_GEN.get(key, 0) + 1
+    # همه‌ی دانلودهای در حال اجرای این چت (کلید: f"{chat_id}:{id(job)}")
+    for cid, ev in list(CANCEL_EVENTS.items()):
+        if str(cid).rsplit(":", 1)[0] == key:
+            try:
+                ev.set()
+            except Exception:
+                pass
+    # منتظر انتخاب کیفیت آهنگه؟ بیدارش کن؛ run_single_job با ایونت لغو برمی‌گرده
+    for hk, fut in list(_PENDING_HQ.items()):
+        if str(_PENDING_HQ_CHAT.get(hk)) == key and not fut.done():
+            try:
+                fut.set_result(_music.DEFAULT_QUALITY)
+            except Exception:
+                pass
+    # صف ذخیره‌شده روی دیسک (لینک‌های بچ) هم خالی بشه
+    try:
+        if hasattr(dl, "save_queue"):
+            dl.save_queue([])
+    except Exception:
+        pass
+    try:
+        _music.cancel_chat(chat_id)
+    except Exception:
+        pass
+    _QUEUE_PAUSED_CHATS.discard(key)
+    SESS.pop(chat_id, None)
+
+
 async def cancel_cmd(update, ctx):
-    SESS.pop(update.effective_chat.id, None)
-    await update.message.reply_text("❌ لغو شد.")
+    _cancel_chat(update.effective_chat.id)
+    await update.message.reply_text("❌ لغو شد.", reply_markup=MAIN_REPLY_KB)
 
 
 async def queue_cmd(update, ctx):
@@ -6160,21 +6229,26 @@ async def ua_callback(update, ctx):
             s = SESS.get(chat_id) or {}
             s["ua_awaiting_id"] = True
             SESS[chat_id] = s
-            await q.edit_message_text("آیدی عددی کاربر رو بفرست:\n(مثال: `123456789`)")
+            if (os.environ.get("PLATFORM") or "telegram").strip().lower() == "telegram":
+                await q.edit_message_text("آیدی عددی کاربر رو بفرست:\n(مثال: `123456789`)")
+            else:
+                await q.edit_message_text("آیدی کاربر رو بفرست")
         elif action == "view" and len(parts) > 2:
-            await q.edit_message_text(_ua_user_text(parts[2]), reply_markup=_ua_kb_user(parts[2]))
+            _u = ":".join(parts[2:])
+            await q.edit_message_text(_ua_user_text(_u), reply_markup=_ua_kb_user(_u))
         elif action == "toggle" and len(parts) > 3:
-            ua.toggle_perm(parts[2], parts[3])
-            await q.edit_message_text(_ua_user_text(parts[2]), reply_markup=_ua_kb_user(parts[2]))
+            _u = ":".join(parts[2:-1])
+            ua.toggle_perm(_u, parts[-1])
+            await q.edit_message_text(_ua_user_text(_u), reply_markup=_ua_kb_user(_u))
         elif action == "del" and len(parts) > 2:
-            uid = parts[2]
+            uid = ":".join(parts[2:])
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("✅ آره، حذفش کن", callback_data=f"ua:delconfirm:{uid}")],
                 [InlineKeyboardButton("◀️ برگشت", callback_data=f"ua:view:{uid}")],
             ])
             await q.edit_message_text(f"🗑 کاربر `{uid}` حذف بشه؟", reply_markup=kb)
         elif action == "delconfirm" and len(parts) > 2:
-            ua.remove_user(parts[2])
+            ua.remove_user(":".join(parts[2:]))
             users = ua.list_users()
             await q.edit_message_text(
                 f"👥 کاربران دارای دسترسی ({len(users)} نفر)\n\nبرای مدیریت هر کاربر روش بزن:",
@@ -6228,6 +6302,14 @@ async def handle_link(update, ctx):
     chat_id = update.effective_chat.id
     text = update.message.text.strip()
     print(f"[link] got: {text[:80]}", flush=True)
+    # لغو همیشه اول — قبل از هر وضعیت سشنی (ua_awaiting_id، رمز اشتراک،
+    # ثانیه‌ی آهنگ، ...) تا دکمه‌ی «❌ لغو» هیچ‌وقت خورده نشه
+    if text in ("❌ لغو", "لغو", "/cancel"):
+        await cancel_cmd(update, ctx)
+        return
+    _uid = update.effective_user.id if update.effective_user else None
+    _is_owner = ua.is_owner(_uid)
+    _perms = set(ua.PERMS) if _is_owner else ua.get_perms(_uid)
     # ضدتکرار: همون لینک از همون چت توی ۶۰ ثانیه دوباره پردازش نشه
     # (تلگرام گاهی یه آپدیت رو دوبار می‌رسونه یا کاربر دوبار می‌فرسته)
     if "http" in text:
@@ -6256,7 +6338,7 @@ async def handle_link(update, ctx):
 
     # جواب ثانیه برای دکمه‌ی «ثانیه رو خودم میگم»
     _aws = (SESS.get(chat_id) or {}).get("awaiting_song_start")
-    if _aws and "http" not in text and len(text) <= 12:
+    if _aws and "http" not in text and len(text) <= 12 and "song_find" in _perms:
         _sec = _parse_time_token(text)
         if _sec is not None:
             SESS[chat_id].pop("awaiting_song_start", None)
@@ -6265,16 +6347,16 @@ async def handle_link(update, ctx):
                 start_at=_sec)
             return
 
-    _uid = update.effective_user.id if update.effective_user else None
-    _is_owner = _uid in cfg.OWNER_ID if _uid else False
     # (legacy _is_limited flow replaced by per-user perms; migrated to dl_ig)
-    _perms = set(ua.PERMS) if _is_owner else ua.get_perms(_uid)
-
     s0 = SESS.get(chat_id)
 
-    # افزودن کاربر جدید (از /users): مالک آیدی عددی می‌فرسته
+    # افزودن کاربر جدید (از /users): مالک آیدی کاربر رو می‌فرسته
+    # تلگرام: فقط رقم‌ها؛ روبیکا/بله: آیدی رشته‌ای/GUID همون‌طور که هست
     if _is_owner and s0 and s0.pop("ua_awaiting_id", None):
-        _new_id = re.sub(r"\D", "", text)
+        if (os.environ.get("PLATFORM") or "telegram").strip().lower() == "telegram":
+            _new_id = re.sub(r"\D", "", text)
+        else:
+            _new_id = text.strip()
         if _new_id and len(_new_id) >= 5:
             if ua.is_owner(_new_id):
                 await update.message.reply_text("این آیدی مال خودته 😄")
@@ -6283,8 +6365,10 @@ async def handle_link(update, ctx):
                 await update.message.reply_text(
                     _ua_user_text(_new_id),
                     reply_markup=_ua_kb_user(_new_id))
-        else:
+        elif (os.environ.get("PLATFORM") or "telegram").strip().lower() == "telegram":
             await update.message.reply_text("آیدی عددی معتبر بفرست (مثلاً `123456789`)")
+        else:
+            await update.message.reply_text("آیدی معتبر بفرست")
         return
 
     # کاربر مدیریت‌شده (نه مالک): گیت دسترسی‌ها — بقیه منطق مشترکه
@@ -6304,8 +6388,9 @@ async def handle_link(update, ctx):
                 await _deny()
                 return
         elif text in ("📊 آمار",):
-            await _deny()
-            return
+            if "stats" not in _perms:
+                await _deny()
+                return
         elif text in ("📚 کتابخانه", "کتابخانه") or text.startswith(("🔍", "/search ", "جستجو ")):
             if "library" not in _perms:
                 await _deny()
@@ -6319,6 +6404,13 @@ async def handle_link(update, ctx):
             return
         if s0 and (s0.get("awaiting_share_pw") or s0.get("awaiting_share_uses") or
                    s0.get("awaiting_share_exp")) and "share" not in _perms:
+            await _deny()
+            return
+        if s0 and s0.get("awaiting_song_query") and not (
+                {"song_find", "music"} & _perms):
+            await _deny()
+            return
+        if s0 and s0.get("awaiting_clip") and "dl_clip" not in _perms:
             await _deny()
             return
 
@@ -6342,10 +6434,6 @@ async def handle_link(update, ctx):
                 q = q[len(pref):].strip()
         await library_search_cmd(update, ctx, q)
         return
-    if text == "❌ لغو":
-        await cancel_cmd(update, ctx)
-        return
-
     # سوال دلخواه درباره‌ی ویدیو (بعد از زدن «سوال دلخواه بپرس» زیر خلاصه‌ی AI)
     if s0 and s0.get("awaiting_ai_question"):
         s0.pop("awaiting_ai_question", None)
@@ -6471,6 +6559,9 @@ async def handle_link(update, ctx):
         # متنِ ساده = جستجوی آهنگ با اسم (مثل ربات دوم): به‌جای «لینکی پیدا نشد»،
         # با همون عبارت توی یوتیوب می‌گردیم و لیست انتخاب می‌دیم.
         q_text = text.strip()
+        if not _is_owner and "music" not in _perms:
+            await update.message.reply_text("سیکتیر")
+            return
         if len(q_text) >= 2:
             await search_and_send_music_options(
                 chat_id, ctx, q_text, cb_prefix="ms",
@@ -6479,6 +6570,9 @@ async def handle_link(update, ctx):
             await update.message.reply_text("لینکی پیدا نشد.")
         return
     if len(links) > 1:
+        if not _is_owner and "dl_batch" not in _perms:
+            await update.message.reply_text("سیکتیر")
+            return
         SESS[chat_id] = {
             "mode": "batch_choice",
             "links": links,
@@ -6526,6 +6620,41 @@ def build_batch_all_quality_kb():
     ]
 
 
+def build_bulk_quality_kb():
+    """کیفیت یکسان برای همه‌ی لینک‌های باقی‌مانده‌ی بچ."""
+    return [
+        [InlineKeyboardButton("⭐ بهترین کیفیت هر ویدیو", callback_data="bulk:best")],
+        [
+            InlineKeyboardButton("1080p", callback_data="bulk:1080"),
+            InlineKeyboardButton("720p", callback_data="bulk:720"),
+        ],
+        [
+            InlineKeyboardButton("480p", callback_data="bulk:480"),
+            InlineKeyboardButton("360p", callback_data="bulk:360"),
+        ],
+        [InlineKeyboardButton("🎵 فقط صدا (MP3) همه", callback_data="bulk:audio")],
+        [InlineKeyboardButton("🎵 استخراج آهنگ همه", callback_data="bulk:ig_song")],
+        [InlineKeyboardButton("◀️ برگشت", callback_data="bulk:back")],
+        [InlineKeyboardButton("❌ لغو", callback_data="menu:cancel")],
+    ]
+
+
+async def apply_bulk_quality_to_batch(update, ctx, action):
+    """کیفیت یکسان روی لینک‌های باقی‌مانده‌ی بچ (از idx به بعد)."""
+    chat_id = update.effective_chat.id
+    s = SESS.get(chat_id) or {}
+    links = (s.get("links") or [])[s.get("idx", 0):]
+    if not links:
+        await ctx.bot.send_message(chat_id, "لینکی باقی نمونده.")
+        return
+    if action == "ig_song":
+        SESS.pop(chat_id, None)
+        jobs = [{"url": u, "inf": {}, "ig_extract_song": True} for u in links]
+        await run_job_queue(update, ctx, jobs)
+        return
+    await apply_quality_to_all_links(update, ctx, links, action)
+
+
 def _fmt_for_height(height):
     """فرمت yt-dlp: بهترین تا سقف height (اگه نداشت، پایین‌تر)."""
     h = int(height)
@@ -6562,7 +6691,10 @@ async def apply_quality_to_all_links(update, ctx, links, quality_key):
     )
     jobs = []
     errors = []
+    _gen0 = _CANCEL_GEN.get(str(chat_id), 0)
     for i, url in enumerate(links):
+        if _CANCEL_GEN.get(str(chat_id), 0) != _gen0:
+            return  # لغو شد
         try:
             inf = await asyncio.wait_for(asyncio.to_thread(dl.info, url), timeout=40)
         except Exception as e:
@@ -7153,7 +7285,7 @@ async def _hvkey_cmd(update, ctx):
     """دستور داخلی هاروستر (فقط مالک): قبل از فوروارد آهنگ /hvkey و موقع خطا /hvfail میاد."""
     try:
         uid = update.effective_user.id if update.effective_user else None
-        if uid not in cfg.OWNER_ID:
+        if not ua.is_owner(uid):
             return
         text = (update.message.text or "") if update.message else ""
         _kp = text.split(None, 1)
@@ -7909,6 +8041,8 @@ async def process_next_in_batch(update, ctx, edit_msg=None):
             last_err = e
         if attempt < 1:
             await asyncio.sleep(5)
+    if SESS.get(chat_id) is not s:
+        return  # وسط کار لغو شد
     if inf is None:
         await tg_call(msg.edit_text, f"❌ {url}\n{last_err}")
         s["idx"] += 1
@@ -9511,15 +9645,28 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             _hk = _uuid.uuid4().hex[:8]
             _fut = asyncio.get_event_loop().create_future()
             _PENDING_HQ[_hk] = _fut
+            _PENDING_HQ_CHAT[_hk] = chat_id
             try:
+                _hq_rows = [list(r) for r in
+                            _music.quality_keyboard("hq", _hk).inline_keyboard]
+                _hq_rows.append([InlineKeyboardButton(
+                    "❌ لغو", callback_data=f"cancel:{job['_cancel_id']}")])
                 await prog_msg.edit_text(
                     "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
-                    reply_markup=_music.quality_keyboard("hq", _hk))
+                    reply_markup=InlineKeyboardMarkup(_hq_rows))
                 job["audio_quality"] = await asyncio.wait_for(_fut, timeout=45)
             except Exception:
                 job["audio_quality"] = _saved_q or _music.DEFAULT_QUALITY
             finally:
                 _PENDING_HQ.pop(_hk, None)
+                _PENDING_HQ_CHAT.pop(_hk, None)
+            if cancel_event.is_set():
+                try:
+                    await prog_msg.edit_text("🚫 دانلود لغو شد.")
+                except Exception:
+                    pass
+                CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+                return "__cancelled__"
             try:
                 await prog_msg.edit_text(f"{q_hdr}⬇️ 0.0%", reply_markup=kb)
             except Exception:
@@ -10031,14 +10178,27 @@ async def run_single_job(update, ctx, job, queue_info=None, quiet_fail=False):
             except Exception:
                 pass
 
-        # توقف موقت صف
-        global QUEUE_PAUSED
-        while QUEUE_PAUSED:
+        # توقف موقت صف (لغو هم این حلقه رو می‌شکنه)
+        while QUEUE_PAUSED or str(chat_id) in _QUEUE_PAUSED_CHATS:
+            if cancel_event.is_set():
+                try:
+                    await prog_msg.edit_text("🚫 دانلود لغو شد.")
+                except Exception:
+                    pass
+                CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+                return "__cancelled__"
             try:
                 await prog_msg.edit_text("⏸ صف متوقف است — دکمه «ادامه صف» را بزن")
             except Exception:
                 pass
             await asyncio.sleep(2)
+        if cancel_event.is_set():
+            try:
+                await prog_msg.edit_text("🚫 دانلود لغو شد.")
+            except Exception:
+                pass
+            CANCEL_EVENTS.pop(job.get("_cancel_id"), None)
+            return "__cancelled__"
 
         sz = os.path.getsize(path) if path and os.path.exists(path) else 0
         mb = sz / (1024 * 1024)
@@ -10452,8 +10612,12 @@ async def button(update, ctx):
     # فقط مالک — بقیه «سیکتیر»
     # (استثنا: کاربر محدود فقط برای دکمه‌های مسیر آهنگ / کاربر مدیریت‌شده بر اساس دسترسی)
     _quid = q.from_user.id if q.from_user else None
-    _is_owner_q = _quid is not None and _quid in cfg.OWNER_ID
-    if not _is_owner_q:
+    _is_owner_q = ua.is_owner(_quid)
+    # لغو همیشه کار می‌کنه — حتی اگه دسترسی کاربر وسط کار برداشته شده باشه
+    _is_cancel_cb = (
+        data.startswith("cancel:") or data.endswith(":cancel")
+        or data.endswith(":cancelall") or data == "menu:cancel")
+    if not _is_owner_q and not _is_cancel_cb:
         if ua.is_managed(_quid):
             _need = ua.cb_perm(data)
             if _need == "owner" or not ua.has_perm(_quid, _need):
@@ -10469,6 +10633,12 @@ async def button(update, ctx):
             except Exception:
                 pass
             return
+    if not _is_owner_q and _is_cancel_cb and not ua.is_managed(_quid):
+        try:
+            await q.answer("سیکتیر", show_alert=False)
+        except Exception:
+            pass
+        return
     s = SESS.get(chat_id)
 
     # فقط یک‌بار answer — دوبار زدن باعث می‌شه دکمه‌ها «کار نکنن»
@@ -10484,6 +10654,53 @@ async def button(update, ctx):
             _answered["v"] = True
 
     await _ans()
+
+    # ─── لغوها: قبل از هر گیت سشنی، حتی بدون سشن فعال کار می‌کنن ───
+    if data.startswith("cancel:"):
+        cid = data[len("cancel:"):]
+        ev = CANCEL_EVENTS.get(cid)
+        if ev:
+            ev.set()
+            try:
+                await q.edit_message_text("🚫 در حال لغو...")
+            except Exception:
+                pass
+        else:
+            try:
+                await q.edit_message_text("🚫 لغو شد.")
+            except Exception:
+                pass
+        return
+    if data in ("ms:cancel", "igms:cancel", "menu:cancel"):
+        try:
+            await q.message.delete()
+        except Exception:
+            pass
+        # در بچ فقط همین یکی رد می‌شه، بقیه‌ی صف می‌مونه
+        if s and s.get("mode") == "batch" and s.get("links"):
+            s["idx"] = s.get("idx", 0) + 1
+            await process_next_in_batch(update, ctx)
+        else:
+            _cancel_chat(chat_id)
+            await ctx.bot.send_message(chat_id, "❌ لغو شد.",
+                                       reply_markup=MAIN_REPLY_KB)
+        return
+    if data == "dup:cancel":
+        SESS.pop(chat_id, None)
+        try:
+            await q.message.delete()
+        except Exception:
+            pass
+        await ctx.bot.send_message(chat_id, "❌ لغو شد.", reply_markup=MAIN_REPLY_KB)
+        return
+    if data == "qmv:cancelall":
+        _cancel_chat(chat_id)
+        try:
+            await q.message.edit_text("🗑 صف لغو شد.")
+        except Exception:
+            await ctx.bot.send_message(chat_id, "❌ لغو شد.",
+                                       reply_markup=MAIN_REPLY_KB)
+        return
 
     # ─── «🎵 پیدا کردن آهنگ» زیر ویدیوی کاربر محدود → همان موتور استخراج آهنگ اینستا ───
     if data.startswith("findsong:"):
@@ -10559,8 +10776,9 @@ async def button(update, ctx):
         except Exception:
             pass
         if key == "cancel":
-            SESS.pop(chat_id, None)
-            await ctx.bot.send_message(chat_id, "❌ لغو شد.")
+            _cancel_chat(chat_id)
+            await ctx.bot.send_message(chat_id, "❌ لغو شد.",
+                                       reply_markup=MAIN_REPLY_KB)
             return
         if not links:
             await ctx.bot.send_message(chat_id, "لینکی نیست")
@@ -10570,12 +10788,13 @@ async def button(update, ctx):
 
     # توقف / ادامه صف
     if data == "queue:pause":
-        global QUEUE_PAUSED
-        QUEUE_PAUSED = True
+        _QUEUE_PAUSED_CHATS.add(str(chat_id))
         await ctx.bot.send_message(chat_id, "⏸ صف متوقف شد. برای ادامه «▶️ ادامه صف» رو بزن.")
         return
     if data == "queue:resume":
+        global QUEUE_PAUSED
         QUEUE_PAUSED = False
+        _QUEUE_PAUSED_CHATS.discard(str(chat_id))
         await ctx.bot.send_message(chat_id, "▶️ صف ادامه پیدا کرد.")
         return
 
@@ -11034,7 +11253,10 @@ async def button(update, ctx):
 
     if not s:
         # فقط برای دکمه‌هایی که به سشن نیاز دارن
-        if data.startswith(("qt:", "q:", "qgo", "bq:", "ig_", "batch_", "ch:", "sub", "pl:", "prio", "dup:")):
+        if data.startswith(("qt:", "q:", "qgo", "bq:", "ig_", "igms:", "ms:",
+                            "batch_", "ch:", "sub", "pl:", "prio", "dup:",
+                            "music_search", "ytfind", "songstart", "bulk:",
+                            "clip:", "show_chapters", "sum", "lib:")):
             await ctx.bot.send_message(
                 chat_id,
                 "⏱ این منو منقضی شده.\nلینک‌ها رو دوباره بفرست تا دکمه‌ها کار کنن.",
@@ -11182,7 +11404,11 @@ async def button(update, ctx):
             try:
                 await q.edit_message_text(
                     "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
-                    reply_markup=_music.quality_keyboard("bq", _bk))
+                    reply_markup=InlineKeyboardMarkup(
+                        [list(r) for r in
+                         _music.quality_keyboard("bq", _bk).inline_keyboard]
+                        + [[InlineKeyboardButton(
+                            "❌ لغو", callback_data="menu:cancel")]]))
             except Exception:
                 pass
             return
@@ -11247,7 +11473,11 @@ async def button(update, ctx):
             s["pending_bq"] = {"key": _bk, "jobs": [job], "mode": s.get("mode")}
             await ctx.bot.send_message(
                 chat_id, "🎧 کیفیت دانلود آهنگ رو انتخاب کن:",
-                reply_markup=_music.quality_keyboard("bq", _bk))
+                reply_markup=InlineKeyboardMarkup(
+                        [list(r) for r in
+                         _music.quality_keyboard("bq", _bk).inline_keyboard]
+                        + [[InlineKeyboardButton(
+                            "❌ لغو", callback_data="menu:cancel")]]))
             return
         # batch یا اینستا → بدون فصل/کلیپ/زیرنویس، مستقیم صف/دانلود
         if s.get("mode") == "batch" or is_ig:
@@ -12034,7 +12264,10 @@ async def button(update, ctx):
                     pass
                 ordered = sorted(selected)
                 await ctx.bot.send_message(chat_id, f"🚀 دانلود {len(ordered)} فصل...")
+                _gen0 = _CANCEL_GEN.get(str(chat_id), 0)
                 for i in ordered:
+                    if _CANCEL_GEN.get(str(chat_id), 0) != _gen0:
+                        return  # لغو شد — فصل‌های بعدی نمی‌رن
                     if i >= len(chs):
                         continue
                     c = chs[i]
@@ -12234,15 +12467,6 @@ async def button(update, ctx):
                     await q.answer("فایل روی گوشی نیست", show_alert=True)
         return
 
-    if data.startswith("cancel:"):
-        cid = data[len("cancel:"):]
-        ev = CANCEL_EVENTS.get(cid)
-        if ev:
-            ev.set()
-            await q.edit_message_text("🚫 در حال لغو...")
-        return
-
-
 async def finalize_job(update, ctx, job, del_msg=None):
     chat_id = update.effective_chat.id
     # کیفیت صدای آهنگ برای همه‌ی مسیرها: انتخاب ذخیره‌شده‌ی کاربر توی ماژول
@@ -12281,7 +12505,7 @@ async def finalize_job(update, ctx, job, del_msg=None):
 async def handle_voice(update, ctx):
     """ویس/فایل صوتی ارسالی → تشخیص خودکار آهنگ."""
     _vuid = update.effective_user.id if update.effective_user else None
-    if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
+    if not ua.is_owner(_vuid) and not ua.has_perm(_vuid, "voice"):
         return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
     media = update.message.voice or update.message.audio
     if not media:
@@ -12292,7 +12516,7 @@ async def handle_voice(update, ctx):
 async def handle_video(update, ctx):
     """ویدیو/ویدیونوت/فایل ویدیویی ارسالی → تشخیص خودکار آهنگ از صدای ویدیو."""
     _vuid = update.effective_user.id if update.effective_user else None
-    if _vuid not in cfg.OWNER_ID and not ua.has_perm(_vuid, "voice"):
+    if not ua.is_owner(_vuid) and not ua.has_perm(_vuid, "voice"):
         return  # غریبه/بدون دسترسی → stranger_gate جواب «سیکتیر» میده
     msg = update.message
     vid = msg.video or msg.video_note
@@ -12496,14 +12720,16 @@ class _IgProfileFilter(filters.UpdateFilter):
         user = update.effective_user
         if not user:
             return False
-        allowed = set(list(getattr(cfg, "OWNER_ID", ()) or ()) +
-                      list(getattr(cfg, "LIMITED_USERS", ()) or ()))
-        if user.id not in allowed:
+        if not (ua.is_owner(user.id) or ua.has_perm(user.id, "igpic")):
             return False
         return bool(_igp.extract_usernames(msg.text))
 
 
 async def ig_profile_handler(update, ctx):
+    _uid = update.effective_user.id if update.effective_user else None
+    if not (ua.is_owner(_uid) or ua.has_perm(_uid, "igpic")):
+        await update.message.reply_text("سیکتیر")
+        return
     text = update.message.text or ""
     if text.startswith("/"):
         parts = text.split(None, 1)
@@ -12605,12 +12831,17 @@ def main():
         a = b.build()
         # گیت لیست مجاز — قبل از همه‌ی هندلرها (حتی گروه ‎-۱‎)
         a.add_handler(TypeHandler(Update, _whitelist_gate), group=-2)
-        owner_f = filters.User(user_id=list(cfg.OWNER_ID))
-        limited_ids = list(set(getattr(cfg, "LIMITED_USERS", ()) or ()))
-        allowed_f = filters.User(user_id=list(set(list(cfg.OWNER_ID) + limited_ids))) if limited_ids else owner_f
+        # فیلتر تلگرام فقط آیدی عددی می‌گیره؛ آیدی رشته‌ای پلتفرم‌های دیگه
+        # از گیت _whitelist_gate (مقایسه‌ی رشته‌ای) رد می‌شه
+        _owner_ints = [int(x) for x in cfg.OWNER_ID if str(x).lstrip("-").isdigit()]
+        owner_f = filters.User(user_id=_owner_ints)
+        limited_ids = [int(x) for x in set(getattr(cfg, "LIMITED_USERS", ()) or ())
+                       if str(x).lstrip("-").isdigit()]
+        allowed_f = filters.User(user_id=list(set(_owner_ints + limited_ids))) if limited_ids else owner_f
         a.add_handler(CommandHandler("start", start_cmd))
         a.add_handler(CommandHandler("help", help_cmd))
         # ---- owner user-management ----
+        a.add_handler(CommandHandler("cancel", cancel_cmd))
         a.add_handler(CommandHandler("users", users_cmd))
         a.add_handler(CallbackQueryHandler(ua_callback, pattern=r"^ua:"))
         # ---- merged music features (public) — registered BEFORE owner-gated handlers

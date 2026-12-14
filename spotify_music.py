@@ -54,6 +54,69 @@ DEFAULT_QUALITY = "192"
 BOT_USERNAME = ""  # set by bridge_bot at startup
 OWNER_IDS = set()  # set by bridge_bot from cfg.OWNER_ID
 
+# دسترسی کاربر مدیریت‌شده (لیست /users در bridge_bot) — اگه ماژول تنها اجرا
+# بشه و user_access نباشه، رفتار قدیمی (باز برای همه) حفظ می‌شه.
+try:
+    import user_access as _ua
+except Exception:
+    _ua = None
+
+
+def _is_owner(uid):
+    if uid is None:
+        return False
+    if _ua is not None and _ua.is_owner(uid):
+        return True
+    return str(uid) in {str(o) for o in OWNER_IDS}
+
+
+def _allowed(uid, perm="music"):
+    """مالک همیشه؛ کاربر مدیریت‌شده فقط با دسترسی مربوطه."""
+    if _ua is None:
+        return True
+    return _is_owner(uid) or _ua.has_perm(uid, perm)
+
+
+_PLATFORM_BASES = {
+    "telegram": "https://t.me",
+    "rubika": "https://rubika.ir",
+    "bale": "https://ble.ir",
+}
+
+
+def build_deep_link(payload):
+    """لینک شروع ربات روی پلتفرم جاری (PLATFORM / SHARE_LINK_BASE از env)."""
+    if not BOT_USERNAME:
+        return ""
+    base = (os.environ.get("SHARE_LINK_BASE") or "").strip()
+    if base:
+        if "{" in base:
+            return base.format(username=BOT_USERNAME, share_id=payload,
+                               payload=payload)
+        return f"{base.rstrip('/')}/{BOT_USERNAME}?start={payload}"
+    platform = (os.environ.get("PLATFORM") or "telegram").strip().lower()
+    root = _PLATFORM_BASES.get(platform, "https://t.me")
+    return f"{root}/{BOT_USERNAME}?start={payload}"
+
+
+# لغو دانلود موزیک: رویدادهای در حال اجرا به تفکیک چت + نسل لغو برای
+# صف‌ها (کالکشن/چند لینک) که بین آهنگ‌ها چک می‌شه.
+import threading as _threading
+_MUSIC_CANCEL_EVENTS = {}  # chat_id(str) -> set[threading.Event]
+_MUSIC_CANCEL_GEN = {}     # chat_id(str) -> int
+
+
+def cancel_chat(chat_id):
+    """همه‌ی دانلودهای موزیک این چت رو لغو کن (دکمه لغو/دستور /cancel)."""
+    key = str(chat_id)
+    _MUSIC_CANCEL_GEN[key] = _MUSIC_CANCEL_GEN.get(key, 0) + 1
+    for ev in list(_MUSIC_CANCEL_EVENTS.get(key, ())):
+        ev.set()
+
+
+def _cancel_gen(chat_id):
+    return _MUSIC_CANCEL_GEN.get(str(chat_id), 0)
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("spotibot")
 
@@ -331,7 +394,7 @@ def build_caption(info, quality):
 
 
 # ---------------------------------------------------------------- yt-dlp ----
-def download_mp3(query, out_mp3, quality="192", progress_cb=None, direct_url=None):
+def download_mp3(query, out_mp3, quality="192", progress_cb=None, direct_url=None, cancel_event=None):
     """Download + convert to mp3. progress_cb(pct:int) called on milestones.
     If direct_url is given, download it instead of ytsearch1:query."""
     target = direct_url if direct_url else "ytsearch1:" + query
@@ -351,10 +414,18 @@ def download_mp3(query, out_mp3, quality="192", progress_cb=None, direct_url=Non
     ]
     last_err, milestones = "", {25, 50, 75}
     for extra in client_variants:
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("__cancel__")
         try:
             p = subprocess.Popen(base_cmd + extra, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True)
             for line in p.stdout:
+                if cancel_event is not None and cancel_event.is_set():
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                    raise RuntimeError("__cancel__")
                 m = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%", line)
                 if m and progress_cb:
                     pct = int(float(m.group(1)))
@@ -368,6 +439,8 @@ def download_mp3(query, out_mp3, quality="192", progress_cb=None, direct_url=Non
                             pass
             p.wait(timeout=300)
         except Exception as e:
+            if str(e) == "__cancel__":
+                raise
             last_err = str(e)[-500:]
             continue
         if os.path.exists(out_mp3):
@@ -1954,11 +2027,15 @@ def song_action_buttons(sid, quality):
 
 
 def quality_keyboard(prefix, sid_or_query):
-    return InlineKeyboardMarkup([[
+    rows = [[
         InlineKeyboardButton("128kbps", callback_data=f"{prefix}:128:{sid_or_query}"),
         InlineKeyboardButton("192kbps", callback_data=f"{prefix}:192:{sid_or_query}"),
         InlineKeyboardButton("320kbps", callback_data=f"{prefix}:320:{sid_or_query}"),
-    ]])
+    ]]
+    # لغوِ پرامپت کیفیت موزیک؛ hq/bq مال bridge_bot‌ان و لغوشون اونجا هندل می‌شه
+    if prefix in ("mq", "mqam"):
+        rows.append([InlineKeyboardButton("❌ لغو", callback_data="mclose")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _mirror_track_to_owner(ctx, chat_id, file_id, quality, info):
@@ -2013,6 +2090,9 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
     """Download, tag, send one track. Returns True on success."""
     loop = asyncio.get_running_loop()
     cover_bytes = None
+    _gen0 = _cancel_gen(chat_id)
+    _cancel_ev = _threading.Event()
+    _MUSIC_CANCEL_EVENTS.setdefault(str(chat_id), set()).add(_cancel_ev)
     enrich_fut = loop.run_in_executor(
         None, lambda: fetch_full_info(info["title"], info["artist"], info))
     tmpd = tempfile.mkdtemp(prefix="spot_", dir="/tmp")
@@ -2020,7 +2100,10 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
     status = None
     try:
         if reply_to:
-            status = await reply_to.reply_text(f"🎵 {info['artist']} – {info['title']}\n⏳ دانلود ({quality}kbps)…")
+            status = await reply_to.reply_text(
+                f"🎵 {info['artist']} – {info['title']}\n⏳ دانلود ({quality}kbps)…",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("❌ لغو", callback_data="mcancel")]]))
         last_pct = {"v": 0}
 
         def on_prog(pct):
@@ -2028,7 +2111,10 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
 
         await loop.run_in_executor(None, lambda: download_mp3(
             f"{info['artist']} {info['title']}", out, quality, on_prog,
-            direct_url=info.get("sc_url") or (f"https://www.youtube.com/watch?v={info['ytid']}" if info.get("ytid") else None)))
+            direct_url=info.get("sc_url") or (f"https://www.youtube.com/watch?v={info['ytid']}" if info.get("ytid") else None),
+            cancel_event=_cancel_ev))
+        if _cancel_ev.is_set() or _cancel_gen(chat_id) != _gen0:
+            raise RuntimeError("__cancel__")
         if status and last_pct["v"]:
             try:
                 await status.edit_text(f"🎵 {info['artist']} – {info['title']}\n✅ دانلود شد، دارم می‌فرستم…")
@@ -2096,6 +2182,8 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
         record_download(chat_id, info.get("artist"))
         return True
     except Exception as e:
+        if str(e) == "__cancel__":
+            return False
         log.exception("send_track failed")
         if reply_to:
             try:
@@ -2104,6 +2192,7 @@ async def send_track(chat_id, info, quality, ctx, reply_to=None, extra_buttons=N
                 pass
         return False
     finally:
+        _MUSIC_CANCEL_EVENTS.get(str(chat_id), set()).discard(_cancel_ev)
         try:
             if status:
                 await status.delete()
@@ -2185,11 +2274,14 @@ async def start_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def settings_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not _allowed(update.message.from_user.id, "music"):
+        await update.message.reply_text("سیکتیر")
+        return
     kb = InlineKeyboardMarkup([[
         InlineKeyboardButton("128kbps", callback_data="set:128"),
         InlineKeyboardButton("192kbps", callback_data="set:192"),
         InlineKeyboardButton("320kbps", callback_data="set:320"),
-    ]])
+    ], [InlineKeyboardButton("❌ لغو", callback_data="mclose")]])
     cur = get_user_quality(update.message.from_user.id) or "تنظیم نشده (پیش‌فرض 192)"
     await update.message.reply_text(
         f"کیفیت پیش‌فرض فعلی: {cur}\nانتخاب کن:",
@@ -2197,7 +2289,7 @@ async def settings_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def stats_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if update.message.from_user.id not in OWNER_IDS:
+    if not _is_owner(update.message.from_user.id):
         await update.message.reply_text("این دستور فقط برای مدیره 😌")
         return
     st = _load_json(STATS_FILE, {"total_downloads": 0, "users": {}})
@@ -2211,6 +2303,9 @@ async def stats_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def mystats_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not _allowed(update.message.from_user.id, "stats"):
+        await update.message.reply_text("سیکتیر")
+        return
     uid = str(update.message.from_user.id)
     st = _load_json(STATS_FILE, {"total_downloads": 0, "users": {}})
     u = st.get("users", {}).get(uid, {"count": 0, "artists": {}})
@@ -2351,7 +2446,10 @@ async def handle_collection(message, kind, sid, ctx):
             pass
         quality = get_user_quality(uid) or DEFAULT_QUALITY
         ok, fail = 0, 0
+        _gen0 = _cancel_gen(message.chat_id)
         for i, (title, artist) in enumerate(tracks, 1):
+            if _cancel_gen(message.chat_id) != _gen0:
+                break
             try:
                 await status.edit_text(f"📀 {name}\n⏳ {i}/{len(tracks)}: {artist} – {title}")
             except Exception:
@@ -2375,6 +2473,30 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await q.answer()
     data = q.data or ""
     loop = asyncio.get_running_loop()
+
+    # لغو/بستن همیشه کار می‌کنه — حتی اگه دسترسی وسط کار برداشته شده باشه
+    if data == "mcancel":
+        cancel_chat(q.message.chat_id)
+        try:
+            await q.edit_message_text("❌ لغو شد.")
+        except Exception:
+            pass
+        return
+    if data == "mclose":
+        try:
+            await q.message.delete()
+        except Exception:
+            pass
+        return
+    # گیت دسترسی /users: دکمه‌های زیر آهنگ از مسیر دانلود هم میان (any-of)
+    _quid = q.from_user.id if q.from_user else None
+    _need = _ua.cb_perm(data) if _ua is not None else None
+    if _need is not None and not _allowed(_quid, _need):
+        try:
+            await q.message.reply_text("سیکتیر")
+        except Exception:
+            pass
+        return
 
     if data.startswith("set:"):
         set_user_quality(q.from_user.id, data.split(":")[1])
@@ -2553,7 +2675,11 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         typ, quality, sid = data.split(":", 2)
         tempo = "1.25" if typ == "nc" else "0.8"
         label = "⚡ نسخه تند" if typ == "nc" else "🐌 نسخه کند"
-        status = await q.message.reply_text(f"{label} در حال ساخت… ⏳")
+        status = await q.message.reply_text(
+            f"{label} در حال ساخت… ⏳",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("❌ لغو", callback_data="mcancel")]]))
+        _gen0 = _cancel_gen(q.message.chat_id)
         try:
             if sid.startswith("yt:"):
                 query = None  # handled via ytid below
@@ -2592,6 +2718,9 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                     if c:
                         os.rename(c[0], src)
             await loop.run_in_executor(None, _dl)
+            if _cancel_gen(q.message.chat_id) != _gen0:
+                await status.edit_text("❌ لغو شد.")
+                return
             if not os.path.exists(src):
                 await status.edit_text("دانلود ناموفق بود 😕")
                 return
@@ -2656,6 +2785,12 @@ async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------- inline ----
 async def on_inline(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     iq = update.inline_query
+    if not _allowed(iq.from_user.id if iq.from_user else None, "music"):
+        try:
+            await iq.answer([], cache_time=5)
+        except Exception:
+            pass
+        return
     query = (iq.query or "").strip()
     if len(query) < 2:
         return
@@ -2663,7 +2798,7 @@ async def on_inline(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     results = await loop.run_in_executor(None, yt_flat_search, query, 5)
     answers = []
     for i, (title, uploader, dur, vid) in enumerate(results):
-        deep = f"https://t.me/{BOT_USERNAME}?start=dl_{vid}" if BOT_USERNAME else ""
+        deep = build_deep_link(f"dl_{vid}")
         kb = InlineKeyboardMarkup(
             [[InlineKeyboardButton("⬇️ دانلود", url=deep)]]) if deep else None
         answers.append(InlineQueryResultArticle(
@@ -2683,7 +2818,7 @@ async def on_inline(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 
 # Callback prefixes owned by the music module (no collision with bridge_bot).
-MUSIC_CB_PATTERN = r"^(set|mq|mqam|rq|lyr|tr|lrc|nc|sl|sim|psim):"
+MUSIC_CB_PATTERN = r"^(set|mq|mqam|rq|lyr|tr|lrc|nc|sl|sim|psim):|^(mcancel|mclose)$"
 
 # Music link domains (YouTube intentionally excluded -> handled by bridge_bot).
 _MUSIC_DOMAINS_RE = re.compile(
@@ -2701,7 +2836,10 @@ def music_url_filter():
 
 
 async def music_link_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """Handle messages containing music links (public). Skips YouTube links."""
+    """Handle messages containing music links. Skips YouTube links."""
+    if not _allowed(update.message.from_user.id, "music"):
+        await update.message.reply_text("سیکتیر")
+        return
     text = (update.message.text or "").strip()
     urls = URL_RE.findall(text)
     music_urls = []
@@ -2713,12 +2851,18 @@ async def music_link_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     if len(music_urls) > 1:
         await update.message.reply_text(f"📥 {len(music_urls)} لینک موزیک گرفتم، دونه‌دونه دانلود می‌کنم… 🎵")
+    _gen0 = _cancel_gen(update.message.chat_id)
     for url in music_urls:
+        if _cancel_gen(update.message.chat_id) != _gen0:
+            break
         await handle_single_url(update.message, url, ctx)
 
 
 async def music_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """/music <query> — text search for music (public)."""
+    """/music <query> — text search for music."""
+    if not _allowed(update.message.from_user.id, "music"):
+        await update.message.reply_text("سیکتیر")
+        return
     query = " ".join(ctx.args or []).strip()
     if not query:
         await update.message.reply_text("اسم آهنگ رو بعد از دستور بنویس:\n`/music tataloo`")
@@ -2727,7 +2871,10 @@ async def music_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def handle_inline_deep_link(update: Update, ctx: ContextTypes.DEFAULT_TYPE, vid: str):
-    """/start dl_<youtube_id> from inline results (public)."""
+    """/start dl_<youtube_id> from inline results."""
+    if not _allowed(update.message.from_user.id, "music"):
+        await update.message.reply_text("سیکتیر")
+        return
     await update.message.reply_text("⏳ دارم آماده‌ش می‌کنم… 🎵")
     info = {"title": "YouTube audio", "artist": "Unknown", "cover_url": None,
             "album": None, "year": None, "duration": None, "track_no": None,
