@@ -135,7 +135,8 @@ const XTR = {
 
 /* ------------------------------------------------ module state */
 const UI = {cat: 'all', query: '', sort: '', ownedOnly: false, board: 'coins',
-  adminItem: '', giftCode: '', giftItems: [], view: 'shop', menu: false};
+  adminItem: '', giftCode: '', giftItems: [], view: 'shop', menu: false,
+  statsOpen: '', adminUsers: null, adminUsersLoading: false};
 let wheelDeg = 0, wheelSpinning = false, busy = false, gradSeq = 0;
 const expiredSeen = new Set();
 
@@ -780,6 +781,30 @@ function profileHTML() {
 }
 
 /* ------------------------------------------------ admin / owner panel */
+function fmtTehran(ts) {
+  if (!ts) return '—';
+  try {
+    return new Date(ts * 1000).toLocaleString('fa-IR',
+      {timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+       hour: '2-digit', minute: '2-digit'});
+  } catch { return '—'; }
+}
+function adminUserRowsHTML(kind) {
+  if (UI.adminUsersLoading) return '<p class="small muted">⏳ در حال بارگذاری…</p>';
+  const data = UI.adminUsers;
+  if (!data) return '<p class="small muted">—</p>';
+  const list = kind === 'coins' ? (data.by_coins || []) : (data.users || []);
+  if (!list.length) return '<p class="small muted">—</p>';
+  return list.map(u => {
+    const who = `<b>${esc(u.name || '—')}</b>${u.username ? ' <span class="ltr">@' + esc(u.username) + '</span>' : ''} <span class="muted ltr">${esc(u.user_id)}</span>`;
+    if (kind === 'coins')
+      return `<div class="x-userrow"><span class="grow small">${who}</span><b class="num">🪙 ${num(u.coins)}</b></div>`;
+    return `<div class="x-userrow col"><div class="x-row"><span class="grow small">${who}</span>
+      <b class="num small">🪙 ${num(u.coins)} • ⭐ ${num(u.xp)} XP</b></div>
+      <div class="small muted">عضویت: ${esc(fmtTehran(u.joined))} • آخرین بازدید: ${esc(fmtTehran(u.last_visit))}</div>
+      <div class="small muted">آخرین کار: ${esc(u.last_action || '—')}${u.last_action_ts ? ' (' + esc(fmtTehran(u.last_action_ts)) + ')' : ''}</div></div>`;
+  }).join('');
+}
 function adminHTML() {
   const r = role();
   if (!NOIRX.state || (r !== 'admin' && r !== 'owner')) return '';
@@ -788,8 +813,12 @@ function adminHTML() {
   if (!items.some(i => i.id === UI.adminItem)) UI.adminItem = items.length ? items[0].id : '';
   const sel = itemById(UI.adminItem);
   const stats = st.stats && typeof st.stats === 'object'
-    ? Object.entries(st.stats).map(([k, v]) =>
-        `<div class="kv"><span>${esc(k)}</span><b class="num">${esc(typeof v === 'object' ? JSON.stringify(v) : num(v))}</b></div>`).join('')
+    ? Object.entries(st.stats).map(([k, v]) => {
+        const open = (k === 'users' && UI.statsOpen === 'users')
+          || (k === 'coins_total' && UI.statsOpen === 'coins');
+        const row = `<button type="button" class="kv x-statrow" data-act="x-admin-stats" data-id="${esc(k)}" aria-expanded="${open}"><span>${esc(k)} ${open ? '▾' : '▸'}</span><b class="num">${esc(typeof v === 'object' ? JSON.stringify(v) : num(v))}</b></button>`;
+        return row + (open ? `<div class="x-userlist">${adminUserRowsHTML(k === 'coins_total' ? 'coins' : 'users')}</div>` : '');
+      }).join('')
     : '';
   const admins = st.admins || [];
   return `<div class="head"><h2>${esc(t('owner'))}</h2></div>
@@ -1029,6 +1058,19 @@ async function handle(act, d, el) {
       }
       case 'x-sort': UI.sort = el ? el.value : ''; renderGrid(); return true;
       case 'x-board': UI.board = d.id || 'coins'; render(); return true;
+      case 'x-admin-stats': {
+        const kind = d.id === 'coins_total' ? 'coins' : 'users';
+        if (UI.statsOpen === kind) { UI.statsOpen = ''; render(); return true; }
+        UI.statsOpen = kind;
+        if (!UI.adminUsers && !UI.adminUsersLoading && window.NOIR && window.NOIR.api) {
+          UI.adminUsersLoading = true; render();
+          try { UI.adminUsers = await window.NOIR.api('/api/x/admin/users'); }
+          catch { toast('لیست کاربرها نیومد 😅'); UI.statsOpen = ''; }
+          UI.adminUsersLoading = false;
+        }
+        render();
+        return true;
+      }
       case 'x-goto': if (window.NOIR.go) window.NOIR.go(d.id || 'store'); return true;
       case 'x-copy': {
         const text = d.copy || '';

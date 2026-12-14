@@ -94,6 +94,11 @@ CREATE TABLE IF NOT EXISTS blocked (
 CREATE TABLE IF NOT EXISTS noir_x_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, admin_id INTEGER NOT NULL,
     action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS noir_user_activity (
+    user_id INTEGER PRIMARY KEY,
+    last_visit_ts INTEGER NOT NULL DEFAULT 0,
+    last_action TEXT NOT NULL DEFAULT '',
+    last_action_ts INTEGER NOT NULL DEFAULT 0);
 """
 
 
@@ -244,6 +249,104 @@ def _require_admin(con, user: dict) -> int:
     if role_of(con, uid) == "user":
         raise ApiError(403, "این بخش فقط برای ادمین‌هاست.")
     return uid
+
+
+# Bot-side actions that must never be reported as a mini-app action.
+_BOT_ACTIONS = (
+    "دستور زد", "پیام فرستاد", "دکمه‌ی منو زد", "کاربر جدید وارد ربات شد",
+    "عکس فرستاد", "ویدیو فرستاد", "ویس فرستاد", "فایل صوتی فرستاد",
+    "فایل فرستاد", "استیکر فرستاد", "گیف فرستاد", "ویدیومسیج فرستاد",
+    "لوکیشن فرستاد", "مخاطب فرستاد", "نظرسنجی ساخت",
+)
+
+
+def track_activity(uid: int, action: str = "", detail: str = "",
+                   visit: bool = False, now: float | None = None) -> None:
+    """Record a user's last mini-app visit / last mini-app action.
+
+    Additive table only; never raises into the request path. A visit only
+    moves last_visit_ts (opening is shown from that), a real action moves
+    last_action. Called by the API middleware for mini-app traffic only.
+    """
+    try:
+        uid = int(uid or 0)
+        if not uid:
+            return
+        ts = int(time.time() if now is None else now)
+        text = (str(action or "").strip()
+                + ((" — " + str(detail).strip()) if str(detail or "").strip() else ""))[:200]
+        with core.db(write=True) as con:
+            _ddl(con)
+            con.execute(
+                "INSERT INTO noir_user_activity(user_id, last_visit_ts, last_action, last_action_ts) "
+                "VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+                "last_visit_ts=MAX(last_visit_ts, excluded.last_visit_ts), "
+                "last_action=CASE WHEN excluded.last_action<>'' THEN excluded.last_action "
+                "ELSE last_action END, "
+                "last_action_ts=CASE WHEN excluded.last_action<>'' THEN excluded.last_action_ts "
+                "ELSE last_action_ts END",
+                (uid, ts if visit else 0, text if not visit else "",
+                 ts if (text and not visit) else 0))
+    except Exception:
+        pass  # activity tracking must never break the API
+
+
+def admin_users_list(user: dict, now: float | None = None) -> dict:
+    """Owner+admin only: every mini-app user with join time, last visit,
+    last mini-app action, coins and XP; plus the same list sorted by
+    coins descending for the coins_total row.
+
+    Last visit/action come from noir_user_activity (tracked from now on);
+    for users from before that table existed, fall back to their latest
+    stored mini-app event. No record at all -> nulls, shown as «—»."""
+    with core.db(write=True) as con:
+        _ddl(con)
+        _require_admin(con, user)
+        rows = con.execute(
+            "SELECT p.user_id, p.display_name, p.coins, p.created_at, "
+            "u.name, u.username, u.joined, COALESCE(u.xp, 0) AS xp, "
+            "a.last_visit_ts, a.last_action, a.last_action_ts "
+            "FROM noir_profiles p "
+            "LEFT JOIN users u ON u.user_id=p.user_id "
+            "LEFT JOIN noir_user_activity a ON a.user_id=p.user_id").fetchall()
+        fallback = {}
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                       "AND name='mirror_events'").fetchone():
+            marks = ",".join("?" * len(_BOT_ACTIONS))
+            for r in con.execute(
+                    "SELECT user_id, ts, action, detail FROM mirror_events "
+                    f"WHERE action NOT IN ({marks}) AND action NOT LIKE '%(ناموفق)' "
+                    "ORDER BY id DESC", _BOT_ACTIONS):
+                fallback.setdefault(r["user_id"], r)
+    users = []
+    for r in rows:
+        visit = int(r["last_visit_ts"] or 0) or None
+        action = (r["last_action"] or "").strip()
+        action_ts = int(r["last_action_ts"] or 0) or None
+        fb = fallback.get(r["user_id"])
+        if fb is not None:
+            if visit is None:
+                visit = int(fb["ts"]) or None
+            if not action:
+                action = fb["action"] + ((" — " + fb["detail"]) if fb["detail"] else "")
+                action_ts = int(fb["ts"]) or None
+        if not action and visit:
+            action = "مینی‌اپ رو باز کرد"
+            action_ts = visit
+        users.append({
+            "user_id": r["user_id"],
+            "name": r["name"] or r["display_name"] or "",
+            "username": r["username"] or "",
+            "joined": int(r["joined"] or r["created_at"] or 0) or None,
+            "last_visit": visit,
+            "last_action": action,
+            "last_action_ts": action_ts,
+            "coins": int(r["coins"] or 0),
+            "xp": int(r["xp"] or 0),
+        })
+    users.sort(key=lambda u: (u["joined"] or 0, u["user_id"]))
+    by_coins = sorted(users, key=lambda u: (-u["coins"], u["user_id"]))
+    return {"users": users, "by_coins": by_coins}
 
 
 # ---------------------------------------------------------------- helpers

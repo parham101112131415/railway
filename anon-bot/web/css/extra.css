@@ -107,6 +107,14 @@ button,.chip,.item,.card{touch-action:manipulation}
   background:var(--dusk);overflow:hidden;flex:none}
 .x-admin input,.x-admin select{width:100%}
 .x-stats{margin-bottom:6px}
+.x-statrow{width:100%;background:none;border:0;border-top:1px solid var(--line);
+  color:inherit;font:inherit;cursor:pointer;text-align:inherit}
+.x-statrow:first-child{border-top:0}
+.x-userlist{padding:2px 0 8px}
+.x-userrow{display:flex;align-items:center;gap:8px;padding:7px 2px;
+  border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.x-userrow:last-child{border-bottom:0}
+.x-userrow.col{flex-direction:column;align-items:stretch;gap:2px}
 
 /* entrance effects (equipped effect item) */
 .fx-sparkle{animation:x-fxp 1.2s ease-out}

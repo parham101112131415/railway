@@ -232,8 +232,10 @@ async def owner_mirror_mw(request: Request, call_next):
                     mirror.emit(uid, name, user.get("username"),
                                 "مینی‌اپ رو باز کرد")
                 _mirror_seen[uid] = now
+                extra.track_activity(uid, visit=True)
             elif response.status_code < 400:
                 mirror.emit(uid, name, user.get("username"), action, detail)
+                extra.track_activity(uid, action, detail)
             elif response.status_code != 401 and resp.get("code") != "join_required":
                 mirror.emit(uid, name, user.get("username"),
                             action + " (ناموفق)",
@@ -582,6 +584,11 @@ def x_referral(body: XBody, x_telegram_init_data: str | None = Header(default=No
 @app.post("/api/x/admin")
 def x_admin(body: XBody, x_telegram_init_data: str | None = Header(default=None)):
     return extra.admin(who(x_telegram_init_data), body.model_dump())
+
+
+@app.get("/api/x/admin/users")
+def x_admin_users(x_telegram_init_data: str | None = Header(default=None)):
+    return extra.admin_users_list(who(x_telegram_init_data))
 
 
 @app.post("/api/x/room/create")
