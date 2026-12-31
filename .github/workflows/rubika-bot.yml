@@ -23,7 +23,11 @@ jobs:
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
           RUBIKA_STATE_B64: ${{ secrets.RUBIKA_STATE_B64 }}
+          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+          IG_COOKIES_B64: ${{ secrets.IG_COOKIES_B64 }}
         run: |
           mkdir -p rubika/data rubika/downloads
           echo "$RUBIKA_STATE_B64" | base64 -d > rubika/data/adapter_state.json
+          echo "$YT_COOKIES_B64" | base64 -d > rubika/cookies.txt
+          echo "$IG_COOKIES_B64" | base64 -d > rubika/instagram_cookies.txt
           cd rubika && timeout 21000 python rubika_main.py || true
