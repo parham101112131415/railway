@@ -22,8 +22,8 @@ jobs:
       - name: run
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
-          RUBIKA_OWNER_CHAT: ${{ secrets.RUBIKA_OWNER_CHAT }}
+          RUBIKA_STATE_B64: ${{ secrets.RUBIKA_STATE_B64 }}
         run: |
           mkdir -p rubika/data rubika/downloads
-          python3 -c "import json,os; json.dump({'owner_chat': os.environ.get('RUBIKA_OWNER_CHAT') or None}, open('rubika/data/adapter_state.json','w'))"
+          echo "$RUBIKA_STATE_B64" | base64 -d > rubika/data/adapter_state.json
           cd rubika && timeout 21000 python rubika_main.py || true
