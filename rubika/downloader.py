@@ -115,7 +115,7 @@ def tunnel_up():
 # VM copy: bgutil PO server cannot reach Google through this egress proxy
 # (get_pot hangs, 20s timeout per client) and poisons every YouTube try.
 # Disabled here only; Railway copy keeps POT_ARGS. tv+cookies works (2026-12-15).
-POT_ARGS = {}
+POT_ARGS = {"youtubepot-bgutilhttp": {"base_url": ["http://127.0.0.1:4416"]}}
 
 
 def ydl_base(cookiefile=None, use_cookies=True):

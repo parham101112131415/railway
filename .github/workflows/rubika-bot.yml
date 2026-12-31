@@ -19,6 +19,13 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -q -r requirements.txt
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> $GITHUB_PATH
+          curl -fsSL https://github.com/Brainicism/bgutil-ytdlp-pot-provider/archive/refs/tags/2.0.2.tar.gz -o /tmp/bg.tgz
+          tar -xzf /tmp/bg.tgz -C /tmp && mv /tmp/bgutil-ytdlp-pot-provider-2.0.2 /tmp/bgutil
+          cd /tmp/bgutil/server && (npm ci || npm install) && npx tsc
+          nohup node /tmp/bgutil/server/build/main.js --port 4416 >/tmp/pot.log 2>&1 &
+          sleep 3
       - name: run
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
