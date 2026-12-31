@@ -1,0 +1,29 @@
+name: rubika-bot
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
+concurrency:
+  group: rubika-bot
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q -r requirements.txt
+      - name: run
+        env:
+          RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
+          RUBIKA_OWNER_CHAT: ${{ secrets.RUBIKA_OWNER_CHAT }}
+        run: |
+          mkdir -p rubika/data rubika/downloads
+          python3 -c "import json,os; json.dump({'owner_chat': os.environ.get('RUBIKA_OWNER_CHAT') or None}, open('rubika/data/adapter_state.json','w'))"
+          cd rubika && timeout 21000 python rubika_main.py || true
